@@ -77,6 +77,12 @@ export interface SpeechSourceAudioRequest {
     readonly key: string;
     readonly index: number;
 }
+/** Background pre-generation request for all segments of one registered reading source item. */
+export interface SpeechSourcePregenerateRequest {
+    readonly sessionId: SessionId;
+    readonly source: string;
+    readonly key: string;
+}
 export type SpeechSourceAudioFailureCode = 'source-unknown' | 'source-not-found' | 'source-empty' | 'source-read-failed' | 'segment-out-of-range' | 'synthesis-failed';
 export interface SpeechSourceAudioFailure {
     readonly ok: false;

@@ -15,8 +15,9 @@
       name: '@dsh-external/dsh-read-aloud'
       config:
         provider: litellm
-        model: minimax/speech-2.6-hd
-        voice: alloy
+        model: mistral/voxtral-mini-tts-3-1
+        voice: voice_485
+        language: en
         bitrate: 64000
         maxChars: 10000
         providers:

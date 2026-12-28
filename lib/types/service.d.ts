@@ -12,7 +12,7 @@
  * @module @dsh-external/dsh-read-aloud/service
  */
 import { Context, Service } from '@deepseek-ai/cordis';
-import type { ReadAloudSourceResolver, SpeechAudioRequest, SpeechAudioResult, SpeechFileAudioRequest, SpeechFileAudioResult, SpeechSourceAudioRequest, SpeechSourceAudioResult, SpeechPlaybackFailureReport } from './cache-types.ts';
+import type { ReadAloudSourceResolver, SpeechAudioRequest, SpeechAudioResult, SpeechFileAudioRequest, SpeechFileAudioResult, SpeechSourceAudioRequest, SpeechSourceAudioResult, SpeechSourcePregenerateRequest, SpeechPlaybackFailureReport } from './cache-types.ts';
 declare module '@deepseek-ai/cordis' {
     interface Context {
         readAloud: ReadAloudService;
@@ -83,6 +83,14 @@ export declare class ReadAloudService extends Service {
      */
     registerSource(name: string, resolver: ReadAloudSourceResolver): () => void;
     sourceAudio(request: SpeechSourceAudioRequest, signal: AbortSignal): Promise<SpeechSourceAudioResult>;
+    /**
+     * Synthesize every uncached segment of a registered source reading in the background.
+     * Honors `synthesizeOnTurnEnd` so eager synthesis stays controlled by one policy switch.
+     * @param request - owning session, source name, and item key to pre-generate.
+     */
+    pregenerateSource(request: SpeechSourcePregenerateRequest): void;
+    private synthesizeSource;
+    private isNestedSession;
     private segmentedAudio;
     private readFileSource;
     private refuseFile;

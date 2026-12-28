@@ -49,6 +49,8 @@ export interface TtsRuntimeConfig {
      * enough to inherit silently.
      */
     readonly voice: string;
+    /** Optional base language code (for example `en`) forwarded to routes that support language forcing. */
+    readonly language?: string;
 }
 /**
  * The speech synthesis service, registered as `ctx.tts`.

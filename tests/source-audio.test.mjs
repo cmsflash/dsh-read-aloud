@@ -15,7 +15,7 @@ const { default: SessionProjections } = await host('packages/session/session-pro
 const { default: SessionQuery } = await host('packages/session-query/session-query/lib/index.js')
 const JsonlPersistence = await host('packages/session/session-persistence-jsonl/lib/index.js')
 
-async function setup(t, { fileMaxChars = 1000, fileSegmentChars = 40 } = {}) {
+async function setup(t, { fileMaxChars = 1000, fileSegmentChars = 40, synthesizeOnTurnEnd = false, language } = {}) {
   const home = await mkdtemp(join(tmpdir(), 'read-aloud-source-'))
   const previousHome = process.env.DSH_HOME
   process.env.DSH_HOME = home
@@ -30,19 +30,24 @@ async function setup(t, { fileMaxChars = 1000, fileSegmentChars = 40 } = {}) {
   await ctx.plugin(SessionProjections)
   await ctx.plugin(JsonlPersistence, { root: join(home, 'sessions') })
   await ctx.plugin(SessionQuery)
-  await ctx.plugin(TtsRuntime, { model: 'test', voice: 'test', bitrate: 64000, maxChars: 10000 })
+  await ctx.plugin(TtsRuntime, {
+    model: 'test', voice: 'test', bitrate: 64000, maxChars: 10000,
+    ...language === undefined ? {} : { language },
+  })
   const spoken = []
+  const specs = []
   ctx.tts.registerProvider({
     id: 'test',
     available: () => true,
-    synthesize: async ({ text }) => {
-      spoken.push(text)
-      return { data: Buffer.from(text), mediaType: 'audio/mpeg' }
+    synthesize: async (spec) => {
+      spoken.push(spec.text)
+      specs.push(spec)
+      return { data: Buffer.from(spec.text), mediaType: 'audio/mpeg' }
     },
   })
-  await ctx.plugin(ReadAloudService, { ttlDays: 1, synthesizeOnTurnEnd: false, fileMaxChars, fileSegmentChars })
+  await ctx.plugin(ReadAloudService, { ttlDays: 1, synthesizeOnTurnEnd, fileMaxChars, fileSegmentChars })
   const signal = new AbortController().signal
-  return { ctx, spoken, signal }
+  return { ctx, spoken, specs, signal }
 }
 
 const decoded = result => Buffer.from(result.value.data, 'base64').toString()
@@ -108,4 +113,43 @@ test('handles source refusals and max-char truncation', async t => {
   assert.equal(truncated.ok, true)
   assert.equal(truncated.value.truncated, true)
   assert.equal(CHANNEL, '/dsh-read-aloud')
+})
+
+test('pregenerateSource synthesizes all segments when enabled, skips cached ones, and respects language', async t => {
+  const { ctx, spoken, specs, signal } = await setup(t, { fileSegmentChars: 40, synthesizeOnTurnEnd: true, language: 'en' })
+  ctx.readAloud.registerSource('decisions', async ({ key }) => {
+    if (key === 'd1:core') return { kind: 'markdown', text: 'First sentence is long enough.\n\nSecond sentence follows right after.' }
+    return undefined
+  })
+
+  ctx.readAloud.pregenerateSource({ sessionId: 's1', source: 'decisions', key: 'd1:core' })
+  ctx.readAloud.pregenerateSource({ sessionId: 's1', source: 'decisions', key: 'missing' })
+  ctx.readAloud.pregenerateSource({ sessionId: 's1', source: 'unknown', key: 'd1:core' })
+
+  // Wait for background pre-generation to synthesize both segments.
+  for (let i = 0; i < 50 && spoken.length < 2; i++) await new Promise(r => setTimeout(r, 10))
+  await new Promise(r => setTimeout(r, 20))
+  assert.equal(spoken.length, 2)
+  assert.equal(specs[0].language, 'en')
+  assert.equal(specs[1].language, 'en')
+
+  // Playback hits cache without re-synthesizing.
+  const p0 = await ctx.readAloud.sourceAudio({ sessionId: 's1', source: 'decisions', key: 'd1:core', index: 0 }, signal)
+  const p1 = await ctx.readAloud.sourceAudio({ sessionId: 's1', source: 'decisions', key: 'd1:core', index: 1 }, signal)
+  assert.equal(p0.ok && p0.value.regenerated, false)
+  assert.equal(p1.ok && p1.value.regenerated, false)
+  assert.equal(spoken.length, 2)
+
+  // Calling pregenerateSource again is a cache hit (no extra TTS calls).
+  ctx.readAloud.pregenerateSource({ sessionId: 's1', source: 'decisions', key: 'd1:core' })
+  await new Promise(r => setTimeout(r, 30))
+  assert.equal(spoken.length, 2)
+})
+
+test('pregenerateSource is a no-op when synthesizeOnTurnEnd is false', async t => {
+  const { ctx, spoken } = await setup(t, { synthesizeOnTurnEnd: false })
+  ctx.readAloud.registerSource('decisions', async () => ({ kind: 'plain', text: 'Never pregenerated.' }))
+  ctx.readAloud.pregenerateSource({ sessionId: 's1', source: 'decisions', key: 'd1:core' })
+  await new Promise(r => setTimeout(r, 30))
+  assert.equal(spoken.length, 0)
 })

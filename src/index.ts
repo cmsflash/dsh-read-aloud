@@ -33,7 +33,7 @@ export type {
   SpeechAudioRequest, SpeechAudioResult, SpeechAudioValue,
   SpeechFileAudioRequest, SpeechFileAudioResult, SpeechFileAudioValue,
   SpeechSourceAudioFailure, SpeechSourceAudioFailureCode,
-  SpeechSourceAudioRequest, SpeechSourceAudioResult,
+  SpeechSourceAudioRequest, SpeechSourceAudioResult, SpeechSourcePregenerateRequest,
 } from './cache-types.ts'
 export { speakableKind } from './speakable.ts'
 export type { SpeakableKind } from './speakable.ts'
@@ -65,6 +65,8 @@ export interface Config {
   model: string
   /** Voice passed to the provider; an OpenAI-shaped route rejects a request without one. */
   voice: string
+  /** Optional base language code (for example `en`) passed to routes that support language forcing. */
+  language?: string
   /** Requested mp3 bitrate. Advisory: MiniMax honors it, OpenAI ignores it. */
   bitrate: number
   /** Maximum characters per request; longer text is truncated rather than split. */
@@ -84,6 +86,7 @@ export interface Config {
 export const Config: z<Config> = z.object({
   model: z.string().required(),
   voice: z.string().required(),
+  language: z.string(),
   bitrate: z.number().step(1).min(1).required(),
   maxChars: z.number().step(1).min(1).required(),
   provider: z.string(),
@@ -123,6 +126,7 @@ export function apply(ctx: Context, config: Config): void {
   ctx.plugin(TtsRuntime, {
     model: config.model,
     voice: config.voice,
+    ...config.language === undefined ? {} : { language: config.language },
     bitrate: config.bitrate,
     maxChars: config.maxChars,
     ...config.provider === undefined ? {} : { provider: config.provider },

@@ -44,12 +44,21 @@ test('skips delegated and interrupted turns, deduplicates synthesis, and removes
     },
   })
   const fiber = await ctx.plugin(ReadAloudService, { ttlDays: 1, synthesizeOnTurnEnd: true, fileMaxChars: 100000, fileSegmentChars: 1500 })
+  ctx.provide('workspaceRegistry', { sessionParents: { 'nested-report': 'parent' } })
   const queries = t.mock.method(ctx.sessionQuery, 'observeSession')
   const delegated = ctx.sessions.create('child', { meta: { parentSessionId: 'parent', delegationDepth: 1, cwd: tmpdir() } })
   delegated.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+  const nestedReport = ctx.sessions.create('nested-report', { meta: { cwd: tmpdir() } })
+  nestedReport.append('turn/start', { turn: 1 })
+  nestedReport.append('assistant/message', {
+    turn: 1, step: 1, stream: [],
+    message: { id: 'report-reply', role: 'assistant', content: [{ type: 'text', text: 'Report output' }], source: { kind: 'model', model: 'test', provider: 'test' } },
+  }, { surfaceOp: 'append' })
+  nestedReport.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
   const session = ctx.sessions.create('parent', { meta: { cwd: tmpdir() } })
   session.append('turn/end', { turn: 1, reason: { kind: 'interrupted' } })
   assert.equal(queries.mock.callCount(), 0)
+  // On-demand playback for a nested Report still works when explicitly requested.
   session.append('turn/start', { turn: 2 })
   session.append('assistant/message', {
     turn: 2, step: 1, stream: [],
@@ -61,6 +70,8 @@ test('skips delegated and interrupted turns, deduplicates synthesis, and removes
   finish.resolve()
   assert.equal((await running).ok, true)
   assert.equal(calls, 1)
+  assert.equal((await ctx.readAloud.audio({ sessionId: nestedReport.id, messageId: 'report-reply' })).ok, true)
+  assert.equal(calls, 2)
   await fiber.dispose()
   const previousQueries = queries.mock.callCount()
   session.append('turn/end', { turn: 3, reason: { kind: 'completed' } })

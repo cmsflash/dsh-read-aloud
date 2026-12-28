@@ -61,6 +61,8 @@ export interface TtsRuntimeConfig {
    * enough to inherit silently.
    */
   readonly voice: string
+  /** Optional base language code (for example `en`) forwarded to routes that support language forcing. */
+  readonly language?: string
 }
 
 /**
@@ -82,6 +84,7 @@ export class TtsRuntime extends Service {
     maxChars: z.number().step(1).min(1).required(),
     provider: z.string(),
     voice: z.string().required(),
+    language: z.string(),
   })
 
   private readonly providers = new Map<string, SpeechProvider>()
@@ -128,11 +131,13 @@ export class TtsRuntime extends Service {
       throw new SpeechError('speech synthesis requires non-blank text', 'SPEECH_EMPTY_TEXT')
     }
     const truncated = text.length > this.config.maxChars
+    const language = request.language ?? this.config.language
     return {
       text: truncated ? text.slice(0, this.config.maxChars) : text,
       model: this.config.model,
       bitrate: this.config.bitrate,
       voice: request.voice ?? this.config.voice,
+      ...language === undefined ? {} : { language },
       truncated,
     }
   }

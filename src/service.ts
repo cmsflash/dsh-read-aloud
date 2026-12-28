@@ -22,6 +22,7 @@ import { closingMessageOf, spokenTextOf } from './text.ts'
 import { speakableKind } from './speakable.ts'
 import { speakableText, splitSegments } from './speech-text.ts'
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
+import type { SpeechSpec } from './tts-types.ts'
 import type {
   ReadAloudSourceContent,
   ReadAloudSourceResolver,
@@ -36,6 +37,7 @@ import type {
   SpeechSourceAudioFailure,
   SpeechSourceAudioRequest,
   SpeechSourceAudioResult,
+  SpeechSourcePregenerateRequest,
   SpeechPlaybackFailureReport,
 } from './cache-types.ts'
 
@@ -131,6 +133,9 @@ export class ReadAloudService extends Service {
       // A subagent transcript has no playback surface; synthesizing it would
       // bill for audio nothing can play.
       if (session.header.delegationDepth > 0) return
+      // Thread-organization Reports are top-level sessions nested in workspaceRegistry;
+      // skip eager turn-end synthesis for them while keeping on-demand playback intact.
+      if (this.isNestedSession(session.id)) return
       this.detach(
         this.synthesizeClosingMessage(session.id, event.data.turn),
         `synthesizing closing audio for session ${session.id}, turn ${event.data.turn}`,
@@ -238,6 +243,46 @@ export class ReadAloudService extends Service {
     )
   }
 
+  /**
+   * Synthesize every uncached segment of a registered source reading in the background.
+   * Honors `synthesizeOnTurnEnd` so eager synthesis stays controlled by one policy switch.
+   * @param request - owning session, source name, and item key to pre-generate.
+   */
+  pregenerateSource(request: SpeechSourcePregenerateRequest): void {
+    if (!this.synthesizeOnTurnEnd) return
+    this.detach(
+      this.synthesizeSource(request),
+      `pregenerating audio for source ${request.source}:${request.key} in session ${request.sessionId}`,
+    )
+  }
+
+  private async synthesizeSource(request: SpeechSourcePregenerateRequest): Promise<void> {
+    const resolver = this.sources.get(request.source)
+    if (resolver === undefined) return
+    const content = await resolver({ sessionId: request.sessionId, key: request.key }, new AbortController().signal)
+    if (content === undefined) return
+    const text = content.text.length > this.fileMaxChars ? content.text.slice(0, this.fileMaxChars) : content.text
+    const segments = splitSegments(speakableText(text, content.kind), this.fileSegmentChars)
+    for (const segment of segments) {
+      const spec = this.ctx.tts.resolve({ text: segment })
+      const key = segmentCacheKey('source', spec)
+      if (await this.store.read(key) !== undefined) continue
+      await this.ensureAudio(key, segment)
+    }
+  }
+
+  private isNestedSession(sessionId: string): boolean {
+    const registry = this.ctx.get('workspaceRegistry') as
+      { readonly sessionParents?: Readonly<Record<string, string>> } | undefined
+    if (registry === undefined) return false
+    try {
+      return registry.sessionParents?.[sessionId] !== undefined
+    } catch (_error: unknown) {
+      // workspaceRegistry throws before its storage domain opens; treat unready as unnested.
+      return false
+    }
+  }
+
   private async segmentedAudio<Failure>(
     input: { readonly text: string; readonly kind: 'markdown' | 'plain'; readonly truncated: boolean; readonly index: number; readonly keyPrefix: string },
     onEmptyOrRange: (code: 'empty' | 'segment-out-of-range') => Failure,
@@ -248,7 +293,7 @@ export class ReadAloudService extends Service {
     const text = segments[input.index]
     if (text === undefined) return onEmptyOrRange('segment-out-of-range')
     const spec = this.ctx.tts.resolve({ text })
-    const key = `${input.keyPrefix}-${createHash('sha256').update([spec.model, spec.voice, String(spec.bitrate), spec.text].join('\0')).digest('hex')}`
+    const key = segmentCacheKey(input.keyPrefix, spec)
     const reading = { index: input.index, count: segments.length, truncated: input.truncated }
     try {
       const cached = await this.store.read(key)
@@ -380,6 +425,14 @@ export class ReadAloudService extends Service {
     await this.store.write(messageId, audio.data)
     return audio.data
   }
+}
+
+/** Content-addressed cache key for one file or source segment. */
+function segmentCacheKey(keyPrefix: string, spec: SpeechSpec): string {
+  const parts = spec.language === undefined
+    ? [spec.model, spec.voice, String(spec.bitrate), spec.text]
+    : [spec.model, spec.voice, String(spec.bitrate), spec.language, spec.text]
+  return `${keyPrefix}-${createHash('sha256').update(parts.join('\0')).digest('hex')}`
 }
 
 /** Wrap audio bytes as the channel's success value. */

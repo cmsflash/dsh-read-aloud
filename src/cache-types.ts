@@ -103,6 +103,13 @@ export interface SpeechSourceAudioRequest {
   readonly index: number
 }
 
+/** Background pre-generation request for all segments of one registered reading source item. */
+export interface SpeechSourcePregenerateRequest {
+  readonly sessionId: SessionId
+  readonly source: string
+  readonly key: string
+}
+
 export type SpeechSourceAudioFailureCode =
   | 'source-unknown'
   | 'source-not-found'

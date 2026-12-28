@@ -13,6 +13,8 @@ export interface SpeechRequest {
   readonly text: string
   /** Provider-specific voice identifier; the deployment's configured voice applies when absent. */
   readonly voice?: string
+  /** Optional base language code (for example `en`) passed to providers that support language forcing. */
+  readonly language?: string
 }
 
 /** One synthesis request after the seam has applied deployment policy. */
@@ -31,6 +33,8 @@ export interface SpeechSpec {
    * `/audio/speech` route rejects a request without one.
    */
   readonly voice: string
+  /** Optional base language code (for example `en`) forwarded to the speech route. */
+  readonly language?: string
   /** True when {@link SpeechRequest.text} exceeded the bound and was cut. */
   readonly truncated: boolean
 }

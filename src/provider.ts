@@ -81,6 +81,7 @@ export class OpenAiTtsProvider implements SpeechProvider {
         model: spec.model,
         input: spec.text,
         voice: spec.voice,
+        ...spec.language === undefined ? {} : { language: spec.language },
         response_format: 'mp3',
         extra_body: { bitrate: spec.bitrate },
       }),

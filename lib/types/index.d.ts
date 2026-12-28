@@ -22,7 +22,7 @@ export { OpenAiTtsProvider, OPENAI_DEFAULT_BASE_URL } from './provider.ts';
 export { ReadAloudService } from './service.ts';
 export { CHANNEL } from './rpc.ts';
 export type { SpeechAudio, SpeechProvider, SpeechRequest, SpeechSpec } from './tts-types.ts';
-export type { ReadAloudSourceContent, ReadAloudSourceResolver, SpeechAudioRequest, SpeechAudioResult, SpeechAudioValue, SpeechFileAudioRequest, SpeechFileAudioResult, SpeechFileAudioValue, SpeechSourceAudioFailure, SpeechSourceAudioFailureCode, SpeechSourceAudioRequest, SpeechSourceAudioResult, } from './cache-types.ts';
+export type { ReadAloudSourceContent, ReadAloudSourceResolver, SpeechAudioRequest, SpeechAudioResult, SpeechAudioValue, SpeechFileAudioRequest, SpeechFileAudioResult, SpeechFileAudioValue, SpeechSourceAudioFailure, SpeechSourceAudioFailureCode, SpeechSourceAudioRequest, SpeechSourceAudioResult, SpeechSourcePregenerateRequest, } from './cache-types.ts';
 export { speakableKind } from './speakable.ts';
 export type { SpeakableKind } from './speakable.ts';
 export { speakableText, splitSegments } from './speech-text.ts';
@@ -49,6 +49,8 @@ export interface Config {
     model: string;
     /** Voice passed to the provider; an OpenAI-shaped route rejects a request without one. */
     voice: string;
+    /** Optional base language code (for example `en`) passed to routes that support language forcing. */
+    language?: string;
     /** Requested mp3 bitrate. Advisory: MiniMax honors it, OpenAI ignores it. */
     bitrate: number;
     /** Maximum characters per request; longer text is truncated rather than split. */
