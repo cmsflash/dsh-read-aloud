@@ -86,7 +86,7 @@ test('a stopped multi-part reading resumes at the part it was playing, and a fin
   await setImmediate()
   element().onended()
   await setImmediate()
-  await player.toggle('file:/w/a.md')
+  player.stop()
   await first
   assert.equal(player.getSnapshot().status, 'idle')
   assert.equal(element().paused, true)
@@ -102,6 +102,59 @@ test('a stopped multi-part reading resumes at the part it was playing, and a fin
   const third = player.toggle('file:/w/a.md')
   await setImmediate()
   assert.equal(calls[0], 'file:/w/a.md#0')
+  player.stop()
+  await third
+})
+
+test('pauses and resumes in place on the same element without re-fetching', async () => {
+  const { player, calls, statuses, element } = harness(async () => part(2))
+  const done = player.toggle('source:decisions:d1:core')
+  await setImmediate()
+  const el = element()
+  assert.equal(player.getSnapshot().status, 'playing')
+  assert.deepEqual(calls, ['source:decisions:d1:core#0', 'source:decisions:d1:core#1'])
+
+  await player.toggle('source:decisions:d1:core')
+  assert.deepEqual(player.getSnapshot(), { activeMessageId: 'source:decisions:d1:core', status: 'paused', truncated: false })
+  assert.equal(el.paused, true)
+
+  await player.toggle('source:decisions:d1:core')
+  assert.deepEqual(player.getSnapshot(), { activeMessageId: 'source:decisions:d1:core', status: 'playing', truncated: false })
+  assert.equal(el.paused, false)
+  assert.equal(FakeAudio.instances.length, 1)
+  assert.deepEqual(calls, ['source:decisions:d1:core#0', 'source:decisions:d1:core#1'])
+
+  el.onended()
+  await setImmediate()
+  el.onended()
+  await done
+  assert.deepEqual(statuses, ['loading', 'playing', 'paused', 'playing', 'idle'])
+})
+
+test('starting another reading or calling stopIfActive discards paused playback', async () => {
+  const { player, element } = harness(async () => part(undefined))
+  const first = player.toggle('m1')
+  await setImmediate()
+  const el = element()
+  await player.toggle('m1')
+  assert.equal(player.getSnapshot().status, 'paused')
+
+  player.stopIfActive('other')
+  assert.equal(player.getSnapshot().status, 'paused')
+
+  player.stopIfActive('m1')
+  await first
+  assert.equal(player.getSnapshot().status, 'idle')
+  assert.equal(el.onended, null)
+
+  const second = player.toggle('m1')
+  await setImmediate()
+  await player.toggle('m1')
+  assert.equal(player.getSnapshot().status, 'paused')
+  const third = player.toggle('m2')
+  await second
+  await setImmediate()
+  assert.deepEqual(player.getSnapshot(), { activeMessageId: 'm2', status: 'playing', truncated: false })
   player.stop()
   await third
 })

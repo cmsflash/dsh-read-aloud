@@ -4,7 +4,7 @@
  */
 
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
-import type { MessageId } from '@deepseek-ai/dsh-llm/brand'
+import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 
 /** One turn's closing assistant message: its identity and its spoken prose. */
 export interface SpokenMessage {

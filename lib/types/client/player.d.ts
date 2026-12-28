@@ -6,7 +6,7 @@
  * @module @dsh-external/dsh-read-aloud/client/player
  */
 /** What a caller observes about one reading's playback. */
-export type SpeechPlaybackStatus = 'idle' | 'loading' | 'playing' | 'error';
+export type SpeechPlaybackStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
 /** One Session's playback state, shared by every control in it. */
 export interface SpeechPlaybackView {
     /** Key of the reading currently loading or playing: a message id, or `file:<absolute path>`. */
@@ -64,12 +64,17 @@ export declare class SpeechPlayer {
      */
     getSnapshot: () => SpeechPlaybackView;
     /**
-     * Start one reading, or stop it when it is already active. A multi-part
-     * reading stopped midway starts again at the part it was playing.
-     * @param key - the reading: a message id, or `file:<absolute path>`.
-     * @returns once the reading ended, failed, or was superseded.
+     * Start one reading, pause it while it is playing, resume it from the exact
+     * position while it is paused, or cancel it while loading.
+     * @param key - the reading: a message id, `file:<absolute path>`, or `source:<name>:<key>`.
+     * @returns once the reading ended, failed, or was superseded, or immediately on pause/resume.
      */
     toggle(key: string): Promise<void>;
+    /** Pause active playback while retaining the audio element and its current position. */
+    pause(): void;
+    private resume;
+    /** Stop playback only when `key` is the currently active reading. */
+    stopIfActive(key: string): void;
     /**
      * Publish the error state and report why it happened.
      *

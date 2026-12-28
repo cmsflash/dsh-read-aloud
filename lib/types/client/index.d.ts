@@ -10,6 +10,16 @@
  * sends message identity or a file path and never prose.
  * @module @dsh-external/dsh-read-aloud/client
  */
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots';
+import type { SpeechPlaybackView } from './player.ts';
+export declare const SOURCE_KEY_PREFIX = "source:";
+/** Client playback service provided as `ctx.readAloudClient` for other plugins. */
+export interface ReadAloudClientService {
+    state(sessionId: string): HostObservable<SpeechPlaybackView>;
+    sourceKey(source: string, key: string): string;
+    toggleSource(sessionId: string, source: string, key: string): void;
+    stopSource(sessionId: string, source: string, key: string): void;
+}
 export type { FileSpeechActionProps, FileSpeechInjected, MessageSpeechActionProps, MessageSpeechInjected, } from './slots.ts';
 export type { SpeechPlaybackStatus, SpeechPlaybackView } from './player.ts';
 export type { MessageSpeechKey } from './locales.ts';

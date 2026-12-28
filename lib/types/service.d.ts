@@ -12,7 +12,7 @@
  * @module @dsh-external/dsh-read-aloud/service
  */
 import { Context, Service } from '@deepseek-ai/cordis';
-import type { SpeechAudioRequest, SpeechAudioResult, SpeechFileAudioRequest, SpeechFileAudioResult, SpeechPlaybackFailureReport } from './cache-types.ts';
+import type { ReadAloudSourceResolver, SpeechAudioRequest, SpeechAudioResult, SpeechFileAudioRequest, SpeechFileAudioResult, SpeechSourceAudioRequest, SpeechSourceAudioResult, SpeechPlaybackFailureReport } from './cache-types.ts';
 declare module '@deepseek-ai/cordis' {
     interface Context {
         readAloud: ReadAloudService;
@@ -45,6 +45,7 @@ export declare class ReadAloudService extends Service {
     private readonly fileSegmentChars;
     /** In-flight synthesis per cache key, so a turn-end job and a play request share one call. */
     private readonly inFlight;
+    private readonly sources;
     /**
      * @param ctx - Host context carrying the Session store and the tts seam.
      * @param config - Required retention and trigger policy.
@@ -74,8 +75,18 @@ export declare class ReadAloudService extends Service {
      */
     audio(request: SpeechAudioRequest): Promise<SpeechAudioResult>;
     fileAudio(request: SpeechFileAudioRequest, signal: AbortSignal): Promise<SpeechFileAudioResult>;
+    /**
+     * Register a named Host-side reading source (for example, `'decisions'`).
+     * @param name - non-empty source identifier without colons.
+     * @param resolver - resolves one reading's text and format by identity.
+     * @returns disposer that unregisters this source.
+     */
+    registerSource(name: string, resolver: ReadAloudSourceResolver): () => void;
+    sourceAudio(request: SpeechSourceAudioRequest, signal: AbortSignal): Promise<SpeechSourceAudioResult>;
+    private segmentedAudio;
     private readFileSource;
     private refuseFile;
+    private refuseSource;
     /**
      * Log a refused audio request and return it unchanged.
      *

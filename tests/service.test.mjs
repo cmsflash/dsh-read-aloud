@@ -12,6 +12,7 @@ const checkout = process.env.DSH_CHECKOUT
 const host = path => import(pathToFileURL(join(checkout, path)).href)
 const { Context } = await host('vendor/cordis/lib/index.js')
 const { default: SessionStore, Session } = await host('packages/core/session/lib/index.js')
+const { default: SessionProjections } = await host('packages/session/session-projection/lib/index.js')
 const { default: SessionQuery } = await host('packages/session-query/session-query/lib/index.js')
 const JsonlPersistence = await host('packages/session/session-persistence-jsonl/lib/index.js')
 
@@ -27,6 +28,7 @@ async function setup(t, synthesizeOnTurnEnd = false) {
     await rm(home, { recursive: true, force: true })
   })
   await ctx.plugin(SessionStore)
+  await ctx.plugin(SessionProjections)
   await ctx.plugin(JsonlPersistence, { root: join(home, 'sessions') })
   await ctx.plugin(SessionQuery)
   await ctx.plugin(TtsRuntime, { model: 'test', voice: 'test', bitrate: 128000, maxChars: 10000 })

@@ -1,7 +1,6 @@
 import { useCallback } from 'react'
-import {
-  IconLoadingOutlineRegular, IconPlayOutlineRegular, IconStopFillRegular, Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconLoadingOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { PauseOutlineIcon, PlayOutlineIcon } from './SpeechIcons.tsx'
 import { speakableKind } from '../speakable.ts'
 import type { FileSpeechActionProps } from './slots.ts'
 import css from './FileSpeechAction.module.css'
@@ -18,7 +17,9 @@ export function FileSpeechAction({ absolutePath, toggle, useSpeech, t }: FileSpe
     ? t('action.loading')
     : status === 'error'
       ? t('error.generic')
-      : status === 'playing' ? t(truncated ? 'file.stopTruncated' : 'action.stop') : t('file.play')
+      : status === 'playing'
+        ? t(truncated ? 'file.pauseTruncated' : 'action.pause')
+        : status === 'paused' ? t('action.resume') : t('file.play')
   const variant = status === 'playing'
     ? css.active
     : status === 'loading' ? css.loading : status === 'error' ? css.failed : undefined
@@ -35,7 +36,7 @@ export function FileSpeechAction({ absolutePath, toggle, useSpeech, t }: FileSpe
       >
         {status === 'loading'
           ? <IconLoadingOutlineRegular />
-          : status === 'playing' ? <IconStopFillRegular /> : <IconPlayOutlineRegular />}
+          : status === 'playing' ? <PauseOutlineIcon /> : <PlayOutlineIcon />}
       </button>
     </Tooltip>
   )

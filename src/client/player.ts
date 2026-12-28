@@ -15,7 +15,7 @@ function toObjectUrl(base64: string, mediaType: string): string {
 }
 
 /** What a caller observes about one reading's playback. */
-export type SpeechPlaybackStatus = 'idle' | 'loading' | 'playing' | 'error'
+export type SpeechPlaybackStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'error'
 
 /** One Session's playback state, shared by every control in it. */
 export interface SpeechPlaybackView {
@@ -91,15 +91,25 @@ export class SpeechPlayer {
   getSnapshot = (): SpeechPlaybackView => this.view
 
   /**
-   * Start one reading, or stop it when it is already active. A multi-part
-   * reading stopped midway starts again at the part it was playing.
-   * @param key - the reading: a message id, or `file:<absolute path>`.
-   * @returns once the reading ended, failed, or was superseded.
+   * Start one reading, pause it while it is playing, resume it from the exact
+   * position while it is paused, or cancel it while loading.
+   * @param key - the reading: a message id, `file:<absolute path>`, or `source:<name>:<key>`.
+   * @returns once the reading ended, failed, or was superseded, or immediately on pause/resume.
    */
   async toggle(key: string): Promise<void> {
-    if (this.view.activeMessageId === key && this.view.status !== 'error') {
-      this.stop()
-      return
+    if (this.view.activeMessageId === key) {
+      if (this.view.status === 'playing') {
+        this.pause()
+        return
+      }
+      if (this.view.status === 'paused') {
+        await this.resume(key)
+        return
+      }
+      if (this.view.status === 'loading') {
+        this.stop()
+        return
+      }
     }
     this.stop()
     const generation = ++this.generation
@@ -169,6 +179,31 @@ export class SpeechPlayer {
         return
       }
     }
+  }
+
+  /** Pause active playback while retaining the audio element and its current position. */
+  pause(): void {
+    if (this.view.status !== 'playing' || this.audio === undefined) return
+    this.audio.pause()
+    this.publish({ ...this.view, status: 'paused' })
+  }
+
+  private async resume(key: string): Promise<void> {
+    if (this.view.status !== 'paused' || this.view.activeMessageId !== key || this.audio === undefined) return
+    const generation = this.generation
+    try {
+      await Promise.resolve(this.audio.play())
+    } catch (error: unknown) {
+      if (generation === this.generation) this.fail(key, 'play', String(error))
+      return
+    }
+    if (generation !== this.generation || this.view.status !== 'paused') return
+    this.publish({ ...this.view, status: 'playing' })
+  }
+
+  /** Stop playback only when `key` is the currently active reading. */
+  stopIfActive(key: string): void {
+    if (this.view.activeMessageId === key) this.stop()
   }
 
   /**

@@ -26,6 +26,7 @@ declare module '@deepseek-ai/cordis' {
     get(name: string): unknown
     plugin(plugin: any, config?: any): any
     inject(names: readonly string[], callback: (ctx: Context) => void): void
+    provide(name: string, value: unknown): void
   }
 
   /** The Host supplies `Context` as a class, so it is importable as a value. */
@@ -62,7 +63,7 @@ declare module '@deepseek-ai/schemastery' {
   export default Schema
 }
 
-declare module '@deepseek-ai/dsh-llm/brand' {
+declare module '@deepseek-ai/dsh-llm/types' {
   /** Stable identity of one message; an opaque string across every boundary carrying it. */
   export type MessageId = string
 }
@@ -166,10 +167,6 @@ declare module '@deepseek-ai/dsh-client-ui-primitives' {
 
   /** Indeterminate-progress glyph, 16px. */
   export function IconLoadingOutlineRegular(props?: IconProps): ReactElement
-  /** Play glyph, 16px. */
-  export function IconPlayOutlineRegular(props?: IconProps): ReactElement
-  /** Stop glyph, 16px. */
-  export function IconStopFillRegular(props?: IconProps): ReactElement
 
   /** Where the bubble sits relative to its anchor. */
   export type TooltipSide = 'top' | 'right' | 'bottom' | 'left'

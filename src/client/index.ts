@@ -15,8 +15,20 @@ import { FILE_KEY_PREFIX, FileSpeechAction } from './FileSpeechAction.tsx'
 import { MessageSpeechAction } from './MessageSpeechAction.tsx'
 import { SpeechPlayer } from './player.ts'
 import type { SpeechAudioPart } from './player.ts'
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
+import type { SpeechPlaybackView } from './player.ts'
 import type { FileSpeechInjected, MessageSpeechInjected } from './slots.ts'
 import { en, zh } from './locales.ts'
+
+export const SOURCE_KEY_PREFIX = 'source:'
+
+/** Client playback service provided as `ctx.readAloudClient` for other plugins. */
+export interface ReadAloudClientService {
+  state(sessionId: string): HostObservable<SpeechPlaybackView>
+  sourceKey(source: string, key: string): string
+  toggleSource(sessionId: string, source: string, key: string): void
+  stopSource(sessionId: string, source: string, key: string): void
+}
 
 export type {
   FileSpeechActionProps, FileSpeechInjected, MessageSpeechActionProps, MessageSpeechInjected,
@@ -86,11 +98,21 @@ export function apply(ctx: any): void {
       }
       player = new SpeechPlayer(async (key: string, index: number): Promise<SpeechAudioPart | undefined> => {
         const file = key.startsWith(FILE_KEY_PREFIX)
-        const reply: AudioReply = file
-          ? await ctx.connection.rpc.call(CHANNEL, 'file-audio', { sessionId, path: key.slice(FILE_KEY_PREFIX.length), index })
-          : await ctx.connection.rpc.call(CHANNEL, 'audio', { sessionId, messageId: key })
-        // The file changed under a reading and no longer has this part.
-        if (file && reply.ok === true && reply.value?.ok === false && reply.value.code === 'segment-out-of-range') {
+        const source = key.startsWith(SOURCE_KEY_PREFIX)
+        let reply: AudioReply
+        if (source) {
+          const rest = key.slice(SOURCE_KEY_PREFIX.length)
+          const sep = rest.indexOf(':')
+          const sourceName = sep === -1 ? '' : rest.slice(0, sep)
+          const sourceKey = sep === -1 ? '' : rest.slice(sep + 1)
+          reply = await ctx.connection.rpc.call(CHANNEL, 'source-audio', { sessionId, source: sourceName, key: sourceKey, index })
+        } else if (file) {
+          reply = await ctx.connection.rpc.call(CHANNEL, 'file-audio', { sessionId, path: key.slice(FILE_KEY_PREFIX.length), index })
+        } else {
+          reply = await ctx.connection.rpc.call(CHANNEL, 'audio', { sessionId, messageId: key })
+        }
+        // The file or source changed under a reading and no longer has this part.
+        if ((file || source) && reply.ok === true && reply.value?.ok === false && reply.value.code === 'segment-out-of-range') {
           return undefined
         }
         // Two envelopes: the channel's own ok, then the cache's audio result.
@@ -130,6 +152,15 @@ export function apply(ctx: any): void {
     for (const player of players.values()) player.dispose()
     players.clear()
   }, 'read-aloud: players')
+
+  const sourceKey = (source: string, key: string): string => `${SOURCE_KEY_PREFIX}${source}:${key}`
+  const clientService: ReadAloudClientService = {
+    state: sessionId => playerFor(sessionId),
+    sourceKey,
+    toggleSource: (sessionId, source, key) => { toggle(sessionId, sourceKey(source, key)) },
+    stopSource: (sessionId, source, key) => { players.get(sessionId)?.stopIfActive(sourceKey(source, key)) },
+  }
+  ctx.provide('readAloudClient', clientService)
 
   ctx.slots.inject('conversation.chat.assistant-actions', () => ctx.slots.register({
     name: 'conversation.chat.assistant-actions',

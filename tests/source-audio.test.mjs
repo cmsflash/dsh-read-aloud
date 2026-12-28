@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { test } from 'node:test'
+import { CHANNEL, ReadAloudService, TtsRuntime } from '../lib/index.js'
+
+const checkout = process.env.DSH_CHECKOUT
+  ?? resolve(await realpath(new URL('../node_modules/@deepseek-ai/cordis', import.meta.url)), '../..')
+const host = path => import(pathToFileURL(join(checkout, path)).href)
+const { Context } = await host('vendor/cordis/lib/index.js')
+const { default: SessionStore } = await host('packages/core/session/lib/index.js')
+const { default: SessionProjections } = await host('packages/session/session-projection/lib/index.js')
+const { default: SessionQuery } = await host('packages/session-query/session-query/lib/index.js')
+const JsonlPersistence = await host('packages/session/session-persistence-jsonl/lib/index.js')
+
+async function setup(t, { fileMaxChars = 1000, fileSegmentChars = 40 } = {}) {
+  const home = await mkdtemp(join(tmpdir(), 'read-aloud-source-'))
+  const previousHome = process.env.DSH_HOME
+  process.env.DSH_HOME = home
+  const ctx = new Context()
+  t.after(async () => {
+    await ctx.fiber.dispose()
+    if (previousHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previousHome
+    await rm(home, { recursive: true, force: true })
+  })
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(SessionProjections)
+  await ctx.plugin(JsonlPersistence, { root: join(home, 'sessions') })
+  await ctx.plugin(SessionQuery)
+  await ctx.plugin(TtsRuntime, { model: 'test', voice: 'test', bitrate: 64000, maxChars: 10000 })
+  const spoken = []
+  ctx.tts.registerProvider({
+    id: 'test',
+    available: () => true,
+    synthesize: async ({ text }) => {
+      spoken.push(text)
+      return { data: Buffer.from(text), mediaType: 'audio/mpeg' }
+    },
+  })
+  await ctx.plugin(ReadAloudService, { ttlDays: 1, synthesizeOnTurnEnd: false, fileMaxChars, fileSegmentChars })
+  const signal = new AbortController().signal
+  return { ctx, spoken, signal }
+}
+
+const decoded = result => Buffer.from(result.value.data, 'base64').toString()
+
+test('registers a reading source, cleans Markdown, segments, caches by content, and disposes cleanly', async t => {
+  const { ctx, spoken, signal } = await setup(t, { fileSegmentChars: 45 })
+  const entries = new Map([
+    ['d1:core', { kind: 'markdown', text: '## D1. Ship today?\n\n**Context.** All checks passed.\n\n**Options.**\n- Option A: Ship now.\n- Option B: Wait.' }],
+    ['d1:copy', { kind: 'markdown', text: '## D1. Ship today?\n\n**Context.** All checks passed.\n\n**Options.**\n- Option A: Ship now.\n- Option B: Wait.' }],
+  ])
+  const dispose = ctx.readAloud.registerSource('decisions', async ({ key }) => entries.get(key))
+
+  assert.throws(() => ctx.readAloud.registerSource('decisions', async () => undefined), /already registered/)
+  assert.throws(() => ctx.readAloud.registerSource('bad:name', async () => undefined), /invalid source name/)
+
+  const first = await ctx.readAloud.sourceAudio({ sessionId: 's1', source: 'decisions', key: 'd1:core', index: 0 }, signal)
+  assert.equal(first.ok, true)
+  assert.equal(first.value.regenerated, true)
+  assert.ok(first.value.count >= 2)
+  assert.equal(first.value.truncated, false)
+
+  const cached = await ctx.readAloud.sourceAudio({ sessionId: 's1', source: 'decisions', key: 'd1:copy', index: 0 }, signal)
+  assert.equal(cached.ok, true)
+  assert.equal(cached.value.regenerated, false)
+  assert.equal(decoded(cached), decoded(first))
+  assert.equal(spoken.length, 1)
+
+  const outOfRange = await ctx.readAloud.sourceAudio({ sessionId: 's1', source: 'decisions', key: 'd1:core', index: 99 }, signal)
+  assert.deepEqual(outOfRange, { ok: false, code: 'segment-out-of-range' })
+
+  dispose()
+  const afterDispose = await ctx.readAloud.sourceAudio({ sessionId: 's1', source: 'decisions', key: 'd1:core', index: 0 }, signal)
+  assert.deepEqual(afterDispose, { ok: false, code: 'source-unknown' })
+})
+
+test('handles source refusals and max-char truncation', async t => {
+  const { ctx, signal } = await setup(t, { fileMaxChars: 30, fileSegmentChars: 30 })
+  ctx.readAloud.registerSource('decisions', async ({ key }) => {
+    if (key === 'missing') return undefined
+    if (key === 'empty') return { kind: 'markdown', text: '```ts\nconst x = 1\n```' }
+    if (key === 'boom') throw new Error('store failed')
+    return { kind: 'plain', text: 'One two three four five six seven eight nine ten.' }
+  })
+
+  assert.deepEqual(
+    await ctx.readAloud.sourceAudio({ sessionId: 's1', source: 'unknown', key: 'x', index: 0 }, signal),
+    { ok: false, code: 'source-unknown' },
+  )
+  assert.deepEqual(
+    await ctx.readAloud.sourceAudio({ sessionId: 's1', source: 'decisions', key: 'missing', index: 0 }, signal),
+    { ok: false, code: 'source-not-found' },
+  )
+  assert.deepEqual(
+    await ctx.readAloud.sourceAudio({ sessionId: 's1', source: 'decisions', key: 'empty', index: 0 }, signal),
+    { ok: false, code: 'source-empty' },
+  )
+  const failed = await ctx.readAloud.sourceAudio({ sessionId: 's1', source: 'decisions', key: 'boom', index: 0 }, signal)
+  assert.equal(failed.ok, false)
+  assert.equal(failed.code, 'source-read-failed')
+  assert.match(failed.detail, /store failed/)
+
+  const truncated = await ctx.readAloud.sourceAudio({ sessionId: 's1', source: 'decisions', key: 'long', index: 0 }, signal)
+  assert.equal(truncated.ok, true)
+  assert.equal(truncated.value.truncated, true)
+  assert.equal(CHANNEL, '/dsh-read-aloud')
+})

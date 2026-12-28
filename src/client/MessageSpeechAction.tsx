@@ -5,9 +5,8 @@
  */
 
 import { useCallback } from 'react'
-import {
-  IconLoadingOutlineRegular, IconPlayOutlineRegular, IconStopFillRegular, Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconLoadingOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { PauseOutlineIcon, PlayOutlineIcon } from './SpeechIcons.tsx'
 import type { MessageSpeechActionProps } from './slots.ts'
 import css from './MessageSpeechAction.module.css'
 
@@ -24,7 +23,9 @@ export function MessageSpeechAction({ messageId, toggle, useSpeech, t }: Message
     ? t('action.loading')
     : status === 'error'
       ? t('error.generic')
-      : status === 'playing' ? t('action.stop') : t('action.play')
+      : status === 'playing'
+        ? t('action.pause')
+        : status === 'paused' ? t('action.resume') : t('action.play')
   const variant = status === 'playing'
     ? css.active
     : status === 'loading' ? css.loading : status === 'error' ? css.failed : undefined
@@ -40,7 +41,7 @@ export function MessageSpeechAction({ messageId, toggle, useSpeech, t }: Message
       >
         {status === 'loading'
           ? <IconLoadingOutlineRegular />
-          : status === 'playing' ? <IconStopFillRegular /> : <IconPlayOutlineRegular />}
+          : status === 'playing' ? <PauseOutlineIcon /> : <PlayOutlineIcon />}
       </button>
     </Tooltip>
   )

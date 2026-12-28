@@ -11,7 +11,7 @@
  */
 
 import type { ReadAloudService } from './service.ts'
-import type { SpeechAudioResult, SpeechFileAudioResult, SpeechPlaybackStage } from './cache-types.ts'
+import type { SpeechAudioResult, SpeechFileAudioResult, SpeechPlaybackStage, SpeechSourceAudioResult } from './cache-types.ts'
 
 /** Channel the browser half calls; one route per plugin. */
 export const CHANNEL = '/dsh-read-aloud'
@@ -98,6 +98,15 @@ export function registerReadAloudRpc(ctx: RpcContext, service: ReadAloudService)
         const result: SpeechFileAudioResult = await service.fileAudio({
           sessionId: id(payload.sessionId, 'sessionId'),
           path: id(payload.path, 'path'),
+          index: partIndex(payload.index),
+        }, signal)
+        return { ok: true, value: result }
+      }
+      case 'source-audio': {
+        const result: SpeechSourceAudioResult = await service.sourceAudio({
+          sessionId: id(payload.sessionId, 'sessionId'),
+          source: id(payload.source, 'source'),
+          key: id(payload.key, 'key'),
           index: partIndex(payload.index),
         }, signal)
         return { ok: true, value: result }

@@ -1,6 +1,7 @@
 /** Wire vocabulary for the speech cache Remote. @module @dsh-external/dsh-read-aloud/cache-types */
-import type { MessageId } from '@deepseek-ai/dsh-llm/brand';
+import type { MessageId } from '@deepseek-ai/dsh-llm/types';
 import type { SessionId } from '@deepseek-ai/dsh-session/types';
+import type { SpeakableKind } from './speakable.ts';
 /** Request for one message's spoken audio. */
 export interface SpeechAudioRequest {
     /** Session owning the addressed message. */
@@ -59,6 +60,33 @@ export type SpeechFileAudioResult = {
     readonly ok: true;
     readonly value: SpeechFileAudioValue;
 } | SpeechFileAudioFailure;
+/** Content resolved by a registered Host reading source. */
+export interface ReadAloudSourceContent {
+    readonly text: string;
+    readonly kind: SpeakableKind;
+    readonly truncated?: boolean;
+}
+/** Host-side resolver for a plugin-owned reading source (e.g. decisions or Q&As). */
+export type ReadAloudSourceResolver = (request: {
+    readonly sessionId: SessionId;
+    readonly key: string;
+}, signal: AbortSignal) => Promise<ReadAloudSourceContent | undefined>;
+export interface SpeechSourceAudioRequest {
+    readonly sessionId: SessionId;
+    readonly source: string;
+    readonly key: string;
+    readonly index: number;
+}
+export type SpeechSourceAudioFailureCode = 'source-unknown' | 'source-not-found' | 'source-empty' | 'source-read-failed' | 'segment-out-of-range' | 'synthesis-failed';
+export interface SpeechSourceAudioFailure {
+    readonly ok: false;
+    readonly code: SpeechSourceAudioFailureCode;
+    readonly detail?: string;
+}
+export type SpeechSourceAudioResult = {
+    readonly ok: true;
+    readonly value: SpeechFileAudioValue;
+} | SpeechSourceAudioFailure;
 /** Browser-side step that failed after the Host answered successfully. */
 export type SpeechPlaybackStage = 
 /** The channel call itself rejected, or returned an unreadable envelope. */

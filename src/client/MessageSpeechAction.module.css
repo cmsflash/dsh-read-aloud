@@ -23,6 +23,7 @@
 /* Active playback stays legible without hover, so the control still reads as
    "this message is speaking" once the pointer leaves the row. */
 .active {
+  background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-primary);
 }
 

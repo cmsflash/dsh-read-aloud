@@ -10,6 +10,7 @@ const checkout = process.env.DSH_CHECKOUT
   ?? resolve(await realpath(new URL('../node_modules/@deepseek-ai/cordis', import.meta.url)), '../..')
 const { Context } = await import(pathToFileURL(join(checkout, 'vendor/cordis/lib/index.js')).href)
 const { default: SessionStore } = await import(pathToFileURL(join(checkout, 'packages/core/session/lib/index.js')).href)
+const { default: SessionProjections } = await import(pathToFileURL(join(checkout, 'packages/session/session-projection/lib/index.js')).href)
 const { default: SessionQuery } = await import(pathToFileURL(join(checkout, 'packages/session-query/session-query/lib/index.js')).href)
 
 test('skips delegated and interrupted turns, deduplicates synthesis, and removes its listener on disposal', async t => {
@@ -28,6 +29,7 @@ test('skips delegated and interrupted turns, deduplicates synthesis, and removes
     await rm(home, { recursive: true, force: true })
   })
   await ctx.plugin(SessionStore)
+  await ctx.plugin(SessionProjections)
   await ctx.plugin(SessionQuery)
   await ctx.plugin(TtsRuntime, { model: 'test', voice: 'test', bitrate: 64000, maxChars: 1000 })
   const started = Promise.withResolvers()

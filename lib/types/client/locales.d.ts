@@ -2,11 +2,12 @@
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export declare const zh: {
     'action.play': string;
-    'action.stop': string;
+    'action.pause': string;
+    'action.resume': string;
     'action.loading': string;
     'error.generic': string;
     'file.play': string;
-    'file.stopTruncated': string;
+    'file.pauseTruncated': string;
 };
 /** The speech namespace key union. */
 export type MessageSpeechKey = keyof typeof zh;
@@ -19,9 +20,10 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 /** English dictionary, checked complete against the zh key set. */
 export declare const en: {
     'action.play': string;
-    'action.stop': string;
+    'action.pause': string;
+    'action.resume': string;
     'action.loading': string;
     'error.generic': string;
     'file.play': string;
-    'file.stopTruncated': string;
+    'file.pauseTruncated': string;
 };

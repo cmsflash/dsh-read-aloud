@@ -4,7 +4,7 @@
  * ordinary outcome that the caller resolves by synthesizing again.
  * @module @dsh-external/dsh-read-aloud/store
  */
-import type { MessageId } from '@deepseek-ai/dsh-llm/brand';
+import type { MessageId } from '@deepseek-ai/dsh-llm/types';
 /** Audio bytes retrieved from the cache. */
 export interface CachedAudio {
     /** Encoded audio bytes. */

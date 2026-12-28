@@ -23,6 +23,8 @@ import { speakableKind } from './speakable.ts'
 import { speakableText, splitSegments } from './speech-text.ts'
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
 import type {
+  ReadAloudSourceContent,
+  ReadAloudSourceResolver,
   SpeechAudioFailure,
   SpeechAudioRequest,
   SpeechAudioResult,
@@ -31,6 +33,9 @@ import type {
   SpeechFileAudioFailureCode,
   SpeechFileAudioRequest,
   SpeechFileAudioResult,
+  SpeechSourceAudioFailure,
+  SpeechSourceAudioRequest,
+  SpeechSourceAudioResult,
   SpeechPlaybackFailureReport,
 } from './cache-types.ts'
 
@@ -100,6 +105,7 @@ export class ReadAloudService extends Service {
   private readonly fileSegmentChars: number
   /** In-flight synthesis per cache key, so a turn-end job and a play request share one call. */
   private readonly inFlight = new Map<string, Promise<Uint8Array>>()
+  private readonly sources = new Map<string, ReadAloudSourceResolver>()
 
   /**
    * @param ctx - Host context carrying the Session store and the tts seam.
@@ -186,19 +192,70 @@ export class ReadAloudService extends Service {
     } catch (error: unknown) {
       return this.refuseFile(request, fileFailureOf(error))
     }
-    const segments = splitSegments(speakableText(source.text, kind), this.fileSegmentChars)
-    if (segments.length === 0) return this.refuseFile(request, { ok: false, code: 'file-empty' })
-    const text = segments[request.index]
-    if (text === undefined) return this.refuseFile(request, { ok: false, code: 'segment-out-of-range' })
+    return this.segmentedAudio(
+      { text: source.text, kind, truncated: source.truncated, index: request.index, keyPrefix: 'file' },
+      code => this.refuseFile(request, { ok: false, code: code === 'empty' ? 'file-empty' : code }),
+      error => this.refuseFile(request, { ok: false, code: 'synthesis-failed', detail: String(error) }),
+    )
+  }
+
+  /**
+   * Register a named Host-side reading source (for example, `'decisions'`).
+   * @param name - non-empty source identifier without colons.
+   * @param resolver - resolves one reading's text and format by identity.
+   * @returns disposer that unregisters this source.
+   */
+  registerSource(name: string, resolver: ReadAloudSourceResolver): () => void {
+    if (name.trim() === '' || name.includes(':')) {
+      throw new Error(`read-aloud: invalid source name "${name}"`)
+    }
+    if (this.sources.has(name)) {
+      throw new Error(`read-aloud: source "${name}" is already registered`)
+    }
+    this.sources.set(name, resolver)
+    return () => {
+      if (this.sources.get(name) === resolver) this.sources.delete(name)
+    }
+  }
+
+  async sourceAudio(request: SpeechSourceAudioRequest, signal: AbortSignal): Promise<SpeechSourceAudioResult> {
+    const resolver = this.sources.get(request.source)
+    if (resolver === undefined) return this.refuseSource(request, { ok: false, code: 'source-unknown' })
+    let content: ReadAloudSourceContent | undefined
+    try {
+      content = await resolver({ sessionId: request.sessionId, key: request.key }, signal)
+    } catch (error: unknown) {
+      return this.refuseSource(request, { ok: false, code: 'source-read-failed', detail: String(error) })
+    }
+    if (content === undefined) return this.refuseSource(request, { ok: false, code: 'source-not-found' })
+    const exceeded = content.text.length > this.fileMaxChars
+    const text = exceeded ? content.text.slice(0, this.fileMaxChars) : content.text
+    const truncated = content.truncated === true || exceeded
+    return this.segmentedAudio(
+      { text, kind: content.kind, truncated, index: request.index, keyPrefix: 'source' },
+      code => this.refuseSource(request, { ok: false, code: code === 'empty' ? 'source-empty' : code }),
+      error => this.refuseSource(request, { ok: false, code: 'synthesis-failed', detail: String(error) }),
+    )
+  }
+
+  private async segmentedAudio<Failure>(
+    input: { readonly text: string; readonly kind: 'markdown' | 'plain'; readonly truncated: boolean; readonly index: number; readonly keyPrefix: string },
+    onEmptyOrRange: (code: 'empty' | 'segment-out-of-range') => Failure,
+    onSynthesisFailed: (error: unknown) => Failure,
+  ): Promise<{ readonly ok: true; readonly value: { readonly data: string; readonly mediaType: 'audio/mpeg'; readonly regenerated: boolean; readonly index: number; readonly count: number; readonly truncated: boolean } } | Failure> {
+    const segments = splitSegments(speakableText(input.text, input.kind), this.fileSegmentChars)
+    if (segments.length === 0) return onEmptyOrRange('empty')
+    const text = segments[input.index]
+    if (text === undefined) return onEmptyOrRange('segment-out-of-range')
     const spec = this.ctx.tts.resolve({ text })
-    const key = `file-${createHash('sha256').update([spec.model, spec.voice, String(spec.bitrate), spec.text].join('\0')).digest('hex')}`
-    const reading = { index: request.index, count: segments.length, truncated: source.truncated }
+    const key = `${input.keyPrefix}-${createHash('sha256').update([spec.model, spec.voice, String(spec.bitrate), spec.text].join('\0')).digest('hex')}`
+    const reading = { index: input.index, count: segments.length, truncated: input.truncated }
     try {
       const cached = await this.store.read(key)
       const data = cached?.data ?? await this.ensureAudio(key, text)
       return { ok: true, value: { ...success(data, cached === undefined).value, ...reading } }
     } catch (error: unknown) {
-      return this.refuseFile(request, { ok: false, code: 'synthesis-failed', detail: String(error) })
+      return onSynthesisFailed(error)
     }
   }
 
@@ -234,6 +291,15 @@ export class ReadAloudService extends Service {
     const detail = failure.detail === undefined ? '' : `: ${failure.detail}`
     this.ctx.logger.warn(
       `read-aloud: audio for part ${request.index} of file ${request.path} in session ${request.sessionId}`
+      + ` refused (${failure.code})${detail}`,
+    )
+    return failure
+  }
+
+  private refuseSource(request: SpeechSourceAudioRequest, failure: SpeechSourceAudioFailure): SpeechSourceAudioFailure {
+    const detail = failure.detail === undefined ? '' : `: ${failure.detail}`
+    this.ctx.logger.warn(
+      `read-aloud: audio for part ${request.index} of source ${request.source}:${request.key} in session ${request.sessionId}`
       + ` refused (${failure.code})${detail}`,
     )
     return failure

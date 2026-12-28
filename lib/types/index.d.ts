@@ -22,7 +22,7 @@ export { OpenAiTtsProvider, OPENAI_DEFAULT_BASE_URL } from './provider.ts';
 export { ReadAloudService } from './service.ts';
 export { CHANNEL } from './rpc.ts';
 export type { SpeechAudio, SpeechProvider, SpeechRequest, SpeechSpec } from './tts-types.ts';
-export type { SpeechAudioRequest, SpeechAudioResult, SpeechAudioValue, SpeechFileAudioRequest, SpeechFileAudioResult, SpeechFileAudioValue, } from './cache-types.ts';
+export type { ReadAloudSourceContent, ReadAloudSourceResolver, SpeechAudioRequest, SpeechAudioResult, SpeechAudioValue, SpeechFileAudioRequest, SpeechFileAudioResult, SpeechFileAudioValue, SpeechSourceAudioFailure, SpeechSourceAudioFailureCode, SpeechSourceAudioRequest, SpeechSourceAudioResult, } from './cache-types.ts';
 export { speakableKind } from './speakable.ts';
 export type { SpeakableKind } from './speakable.ts';
 export { speakableText, splitSegments } from './speech-text.ts';

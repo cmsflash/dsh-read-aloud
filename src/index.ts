@@ -29,8 +29,11 @@ export { ReadAloudService } from './service.ts'
 export { CHANNEL } from './rpc.ts'
 export type { SpeechAudio, SpeechProvider, SpeechRequest, SpeechSpec } from './tts-types.ts'
 export type {
+  ReadAloudSourceContent, ReadAloudSourceResolver,
   SpeechAudioRequest, SpeechAudioResult, SpeechAudioValue,
   SpeechFileAudioRequest, SpeechFileAudioResult, SpeechFileAudioValue,
+  SpeechSourceAudioFailure, SpeechSourceAudioFailureCode,
+  SpeechSourceAudioRequest, SpeechSourceAudioResult,
 } from './cache-types.ts'
 export { speakableKind } from './speakable.ts'
 export type { SpeakableKind } from './speakable.ts'
