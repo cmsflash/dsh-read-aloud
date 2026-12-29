@@ -189,8 +189,12 @@ export class SpeechPlayer {
     }
   }
 
-  /** Pause active playback while retaining the audio element and its current position. */
+  /** Pause active playback in place, or cancel an in-flight load so it cannot start playing later. */
   pause(): void {
+    if (this.view.status === 'loading') {
+      this.stop()
+      return
+    }
     if (this.view.status !== 'playing' || this.audio === undefined) return
     this.audio.pause()
     this.publish({ ...this.view, status: 'paused' })

@@ -19,6 +19,8 @@ export interface ReadAloudClientService {
     sourceKey(source: string, key: string): string;
     toggleSource(sessionId: string, source: string, key: string): void;
     stopSource(sessionId: string, source: string, key: string): void;
+    pauseAll(): void;
+    stopAll(): void;
 }
 export type { FileSpeechActionProps, FileSpeechInjected, MessageSpeechActionProps, MessageSpeechInjected, } from './slots.ts';
 export type { SpeechPlaybackStatus, SpeechPlaybackView } from './player.ts';

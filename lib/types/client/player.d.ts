@@ -73,7 +73,7 @@ export declare class SpeechPlayer {
      * @returns once the reading ended, failed, or was superseded, or immediately on pause/resume.
      */
     toggle(key: string): Promise<void>;
-    /** Pause active playback while retaining the audio element and its current position. */
+    /** Pause active playback in place, or cancel an in-flight load so it cannot start playing later. */
     pause(): void;
     private resume;
     /** Stop playback only when `key` is the currently active reading. */

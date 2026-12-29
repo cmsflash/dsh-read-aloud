@@ -28,6 +28,8 @@ export interface ReadAloudClientService {
   sourceKey(source: string, key: string): string
   toggleSource(sessionId: string, source: string, key: string): void
   stopSource(sessionId: string, source: string, key: string): void
+  pauseAll(): void
+  stopAll(): void
 }
 
 export type {
@@ -161,6 +163,8 @@ export function apply(ctx: any): void {
     sourceKey,
     toggleSource: (sessionId, source, key) => { toggle(sessionId, sourceKey(source, key)) },
     stopSource: (sessionId, source, key) => { players.get(sessionId)?.stopIfActive(sourceKey(source, key)) },
+    pauseAll: () => { for (const player of players.values()) player.pause() },
+    stopAll: () => { for (const player of players.values()) player.stop() },
   }
   ctx.provide('readAloudClient', clientService)
 

@@ -257,3 +257,32 @@ test('publishes partLabel as a labelled multi-part reading advances and preserve
     ['playing', 'option:B'],
   ])
 })
+
+test('pause() cancels an in-flight load so late audio never starts playing', async () => {
+  let resolveLoad
+  const { player, element } = harness(() => new Promise((resolve) => { resolveLoad = resolve }))
+  const done = player.toggle('source:decisions:d1:core')
+  assert.equal(player.getSnapshot().status, 'loading')
+
+  player.pause()
+  assert.deepEqual(player.getSnapshot(), { activeMessageId: undefined, status: 'idle', truncated: false })
+
+  resolveLoad(part(undefined))
+  await done
+  assert.equal(player.getSnapshot().status, 'idle')
+  assert.equal(element().played.length, 0)
+})
+
+test('pause() leaves already-paused or idle players untouched', async () => {
+  const { player } = harness(async () => part(undefined))
+  player.pause()
+  assert.equal(player.getSnapshot().status, 'idle')
+  const done = player.toggle('m1')
+  await setImmediate()
+  player.pause()
+  assert.equal(player.getSnapshot().status, 'paused')
+  player.pause()
+  assert.equal(player.getSnapshot().status, 'paused')
+  player.stop()
+  await done
+})
