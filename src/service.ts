@@ -233,11 +233,9 @@ export class ReadAloudService extends Service {
       return this.refuseSource(request, { ok: false, code: 'source-read-failed', detail: String(error) })
     }
     if (content === undefined) return this.refuseSource(request, { ok: false, code: 'source-not-found' })
-    const exceeded = content.text.length > this.fileMaxChars
-    const text = exceeded ? content.text.slice(0, this.fileMaxChars) : content.text
-    const truncated = content.truncated === true || exceeded
-    return this.segmentedAudio(
-      { text, kind: content.kind, truncated, index: request.index, keyPrefix: 'source' },
+    const { segments, truncated } = this.resolveSourceSegments(content)
+    return this.deliverSegment(
+      { segments, truncated, index: request.index, keyPrefix: 'source' },
       code => this.refuseSource(request, { ok: false, code: code === 'empty' ? 'source-empty' : code }),
       error => this.refuseSource(request, { ok: false, code: 'synthesis-failed', detail: String(error) }),
     )
@@ -261,14 +259,43 @@ export class ReadAloudService extends Service {
     if (resolver === undefined) return
     const content = await resolver({ sessionId: request.sessionId, key: request.key }, new AbortController().signal)
     if (content === undefined) return
-    const text = content.text.length > this.fileMaxChars ? content.text.slice(0, this.fileMaxChars) : content.text
-    const segments = splitSegments(speakableText(text, content.kind), this.fileSegmentChars)
+    const { segments } = this.resolveSourceSegments(content)
     for (const segment of segments) {
-      const spec = this.ctx.tts.resolve({ text: segment })
+      const spec = this.ctx.tts.resolve({ text: segment.text })
       const key = segmentCacheKey('source', spec)
       if (await this.store.read(key) !== undefined) continue
-      await this.ensureAudio(key, segment)
+      await this.ensureAudio(key, segment.text)
     }
+  }
+
+  private resolveSourceSegments(content: ReadAloudSourceContent): {
+    readonly segments: readonly { readonly text: string; readonly label?: string }[]
+    readonly truncated: boolean
+  } {
+    if (content.parts === undefined) {
+      const exceeded = content.text.length > this.fileMaxChars
+      const text = exceeded ? content.text.slice(0, this.fileMaxChars) : content.text
+      return {
+        segments: splitSegments(speakableText(text, content.kind), this.fileSegmentChars).map(part => ({ text: part })),
+        truncated: content.truncated === true || exceeded,
+      }
+    }
+    const segments: { readonly text: string; readonly label?: string }[] = []
+    let remaining = this.fileMaxChars
+    let truncated = content.truncated === true
+    for (const part of content.parts) {
+      if (remaining <= 0) {
+        if (part.text.length > 0) truncated = true
+        break
+      }
+      const slice = part.text.length > remaining ? part.text.slice(0, remaining) : part.text
+      if (part.text.length > remaining) truncated = true
+      remaining -= slice.length
+      for (const chunk of splitSegments(speakableText(slice, content.kind), this.fileSegmentChars)) {
+        segments.push(part.label === undefined ? { text: chunk } : { text: chunk, label: part.label })
+      }
+    }
+    return { segments, truncated }
   }
 
   private isNestedSession(sessionId: string): boolean {
@@ -287,17 +314,30 @@ export class ReadAloudService extends Service {
     input: { readonly text: string; readonly kind: 'markdown' | 'plain'; readonly truncated: boolean; readonly index: number; readonly keyPrefix: string },
     onEmptyOrRange: (code: 'empty' | 'segment-out-of-range') => Failure,
     onSynthesisFailed: (error: unknown) => Failure,
-  ): Promise<{ readonly ok: true; readonly value: { readonly data: string; readonly mediaType: 'audio/mpeg'; readonly regenerated: boolean; readonly index: number; readonly count: number; readonly truncated: boolean } } | Failure> {
-    const segments = splitSegments(speakableText(input.text, input.kind), this.fileSegmentChars)
-    if (segments.length === 0) return onEmptyOrRange('empty')
-    const text = segments[input.index]
-    if (text === undefined) return onEmptyOrRange('segment-out-of-range')
-    const spec = this.ctx.tts.resolve({ text })
+  ): Promise<{ readonly ok: true; readonly value: { readonly data: string; readonly mediaType: 'audio/mpeg'; readonly regenerated: boolean; readonly index: number; readonly count: number; readonly truncated: boolean; readonly label?: string } } | Failure> {
+    const segments = splitSegments(speakableText(input.text, input.kind), this.fileSegmentChars).map(text => ({ text }))
+    return this.deliverSegment({ segments, truncated: input.truncated, index: input.index, keyPrefix: input.keyPrefix }, onEmptyOrRange, onSynthesisFailed)
+  }
+
+  private async deliverSegment<Failure>(
+    input: { readonly segments: readonly { readonly text: string; readonly label?: string }[]; readonly truncated: boolean; readonly index: number; readonly keyPrefix: string },
+    onEmptyOrRange: (code: 'empty' | 'segment-out-of-range') => Failure,
+    onSynthesisFailed: (error: unknown) => Failure,
+  ): Promise<{ readonly ok: true; readonly value: { readonly data: string; readonly mediaType: 'audio/mpeg'; readonly regenerated: boolean; readonly index: number; readonly count: number; readonly truncated: boolean; readonly label?: string } } | Failure> {
+    if (input.segments.length === 0) return onEmptyOrRange('empty')
+    const segment = input.segments[input.index]
+    if (segment === undefined) return onEmptyOrRange('segment-out-of-range')
+    const spec = this.ctx.tts.resolve({ text: segment.text })
     const key = segmentCacheKey(input.keyPrefix, spec)
-    const reading = { index: input.index, count: segments.length, truncated: input.truncated }
+    const reading = {
+      index: input.index,
+      count: input.segments.length,
+      truncated: input.truncated,
+      ...segment.label === undefined ? {} : { label: segment.label },
+    }
     try {
       const cached = await this.store.read(key)
-      const data = cached?.data ?? await this.ensureAudio(key, text)
+      const data = cached?.data ?? await this.ensureAudio(key, segment.text)
       return { ok: true, value: { ...success(data, cached === undefined).value, ...reading } }
     } catch (error: unknown) {
       return onSynthesisFailed(error)

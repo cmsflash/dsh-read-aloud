@@ -56,6 +56,7 @@ interface AudioReply {
       readonly mediaType: string
       readonly count?: number
       readonly truncated?: boolean
+      readonly label?: string
     }
   }
 }
@@ -121,11 +122,12 @@ export function apply(ctx: any): void {
         if (reply.ok !== true || reply.value?.ok !== true || reply.value.value === undefined) {
           throw new Error(refusalOf(reply))
         }
-        const { data, mediaType, count, truncated } = reply.value.value
+        const { data, mediaType, count, truncated, label } = reply.value.value
         return {
           data, mediaType,
           ...count === undefined ? {} : { count },
           ...truncated === undefined ? {} : { truncated },
+          ...label === undefined ? {} : { label },
         }
       }, report)
       players.set(sessionId, player)

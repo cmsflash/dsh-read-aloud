@@ -153,3 +153,41 @@ test('pregenerateSource is a no-op when synthesizeOnTurnEnd is false', async t =
   await new Promise(r => setTimeout(r, 30))
   assert.equal(spoken.length, 0)
 })
+
+test('supports labelled multi-part sources and shares content-addressed cache with single-option keys', async t => {
+  const { ctx, spoken, signal } = await setup(t, { fileSegmentChars: 100, synthesizeOnTurnEnd: true })
+  ctx.readAloud.registerSource('decisions', async ({ key }) => {
+    if (key === 'd1:core') {
+      return {
+        kind: 'markdown',
+        text: 'D1. Ship today?\n\nOption A. Ship now.\n\nOption B. Wait.',
+        parts: [
+          { label: 'intro', text: 'D1. Ship today?' },
+          { label: 'option:A', text: 'Option A. Ship now.' },
+          { label: 'option:B', text: 'Option B. Wait.' },
+        ],
+      }
+    }
+    if (key === 'd1:option:A') return { kind: 'markdown', text: 'Option A. Ship now.' }
+    return undefined
+  })
+
+  ctx.readAloud.pregenerateSource({ sessionId: 's1', source: 'decisions', key: 'd1:core' })
+  for (let i = 0; i < 50 && spoken.length < 3; i++) await new Promise(r => setTimeout(r, 10))
+  await new Promise(r => setTimeout(r, 20))
+  assert.equal(spoken.length, 3)
+
+  const p0 = await ctx.readAloud.sourceAudio({ sessionId: 's1', source: 'decisions', key: 'd1:core', index: 0 }, signal)
+  const p1 = await ctx.readAloud.sourceAudio({ sessionId: 's1', source: 'decisions', key: 'd1:core', index: 1 }, signal)
+  const p2 = await ctx.readAloud.sourceAudio({ sessionId: 's1', source: 'decisions', key: 'd1:core', index: 2 }, signal)
+  assert.equal(p0.ok && p0.value.label, 'intro')
+  assert.equal(p1.ok && p1.value.label, 'option:A')
+  assert.equal(p2.ok && p2.value.label, 'option:B')
+  assert.equal(p0.ok && p0.value.count, 3)
+  assert.equal(p1.ok && p1.value.regenerated, false)
+
+  // Single-option key hits the exact same content-addressed cache entry without re-synthesizing.
+  const optA = await ctx.readAloud.sourceAudio({ sessionId: 's1', source: 'decisions', key: 'd1:option:A', index: 0 }, signal)
+  assert.equal(optA.ok && optA.value.regenerated, false)
+  assert.equal(spoken.length, 3)
+})

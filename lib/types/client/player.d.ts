@@ -14,12 +14,15 @@ export interface SpeechPlaybackView {
     /** Status of {@link SpeechPlaybackView.activeMessageId}. */
     readonly status: SpeechPlaybackStatus;
     readonly truncated: boolean;
+    /** Optional semantic label of the segment currently playing or paused (e.g. `option:A`). */
+    readonly partLabel?: string;
 }
 export interface SpeechAudioPart {
     readonly data: string;
     readonly mediaType: string;
     readonly count?: number;
     readonly truncated?: boolean;
+    readonly label?: string;
 }
 /**
  * Fetches one part of a reading. Resolves `undefined` when the reading has no

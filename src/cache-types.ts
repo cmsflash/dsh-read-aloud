@@ -56,6 +56,7 @@ export interface SpeechFileAudioValue extends SpeechAudioValue {
   readonly index: number
   readonly count: number
   readonly truncated: boolean
+  readonly label?: string
 }
 
 export type SpeechFileAudioFailureCode =
@@ -83,11 +84,19 @@ export type SpeechFileAudioResult =
   | { readonly ok: true; readonly value: SpeechFileAudioValue }
   | SpeechFileAudioFailure
 
+/** One named section of a structured Host reading source. */
+export interface ReadAloudSourcePart {
+  readonly text: string
+  readonly label?: string
+}
+
 /** Content resolved by a registered Host reading source. */
 export interface ReadAloudSourceContent {
   readonly text: string
   readonly kind: SpeakableKind
   readonly truncated?: boolean
+  /** Optional ordered sections; when present, each section becomes its own segment(s) carrying `label`. */
+  readonly parts?: readonly ReadAloudSourcePart[]
 }
 
 /** Host-side resolver for a plugin-owned reading source (e.g. decisions or Q&As). */

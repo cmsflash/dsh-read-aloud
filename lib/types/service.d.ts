@@ -90,8 +90,10 @@ export declare class ReadAloudService extends Service {
      */
     pregenerateSource(request: SpeechSourcePregenerateRequest): void;
     private synthesizeSource;
+    private resolveSourceSegments;
     private isNestedSession;
     private segmentedAudio;
+    private deliverSegment;
     private readFileSource;
     private refuseFile;
     private refuseSource;

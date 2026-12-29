@@ -24,6 +24,8 @@ export interface SpeechPlaybackView {
   /** Status of {@link SpeechPlaybackView.activeMessageId}. */
   readonly status: SpeechPlaybackStatus
   readonly truncated: boolean
+  /** Optional semantic label of the segment currently playing or paused (e.g. `option:A`). */
+  readonly partLabel?: string
 }
 
 export interface SpeechAudioPart {
@@ -31,6 +33,7 @@ export interface SpeechAudioPart {
   readonly mediaType: string
   readonly count?: number
   readonly truncated?: boolean
+  readonly label?: string
 }
 
 /**
@@ -162,7 +165,12 @@ export class SpeechPlayer {
       }
       if (generation !== this.generation) return
       if (count > 1) this.resumeAt.set(key, index)
-      this.publish({ activeMessageId: key, status: 'playing', truncated: part.truncated === true })
+      this.publish({
+        activeMessageId: key,
+        status: 'playing',
+        truncated: part.truncated === true,
+        ...part.label === undefined ? {} : { partLabel: part.label },
+      })
       pending = index + 1 < count ? this.load(key, index + 1) : Promise.resolve(undefined)
       pending.catch(() => {})
       const result = await outcome
@@ -256,7 +264,7 @@ export class SpeechPlayer {
 
   private publish(view: SpeechPlaybackView): void {
     if (view.activeMessageId === this.view.activeMessageId && view.status === this.view.status
-      && view.truncated === this.view.truncated) return
+      && view.truncated === this.view.truncated && view.partLabel === this.view.partLabel) return
     this.view = Object.freeze(view)
     for (const listener of this.listeners) listener()
   }

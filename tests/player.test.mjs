@@ -223,3 +223,37 @@ test('ends quietly when a resumed reading no longer has that part', async () => 
   player.stop()
   await again
 })
+
+test('publishes partLabel as a labelled multi-part reading advances and preserves it while paused', async () => {
+  const labels = ['intro', 'option:A', 'option:B']
+  const seen = []
+  const { player, element } = harness(async (_key, index) => ({
+    ...part(labels.length),
+    label: labels[index],
+  }))
+  player.subscribe(() => seen.push([player.getSnapshot().status, player.getSnapshot().partLabel]))
+  const done = player.toggle('source:decisions:d1:core')
+  await setImmediate()
+  assert.equal(player.getSnapshot().partLabel, 'intro')
+  element().onended()
+  await setImmediate()
+  assert.equal(player.getSnapshot().partLabel, 'option:A')
+  await player.toggle('source:decisions:d1:core')
+  assert.deepEqual(player.getSnapshot(), { activeMessageId: 'source:decisions:d1:core', status: 'paused', truncated: false, partLabel: 'option:A' })
+  await player.toggle('source:decisions:d1:core')
+  assert.equal(player.getSnapshot().partLabel, 'option:A')
+  element().onended()
+  await setImmediate()
+  assert.equal(player.getSnapshot().partLabel, 'option:B')
+  element().onended()
+  await done
+  assert.equal(player.getSnapshot().status, 'idle')
+  assert.equal(player.getSnapshot().partLabel, undefined)
+  assert.deepEqual(seen.filter(([, l]) => l !== undefined), [
+    ['playing', 'intro'],
+    ['playing', 'option:A'],
+    ['paused', 'option:A'],
+    ['playing', 'option:A'],
+    ['playing', 'option:B'],
+  ])
+})
