@@ -21,7 +21,7 @@ export { TtsRuntime } from './tts.ts';
 export { OpenAiTtsProvider, OPENAI_DEFAULT_BASE_URL } from './provider.ts';
 export { ReadAloudService } from './service.ts';
 export { CHANNEL } from './rpc.ts';
-export type { SpeechAudio, SpeechProvider, SpeechRequest, SpeechSpec } from './tts-types.ts';
+export type { SpeechAudio, SpeechFallbackTarget, SpeechProvider, SpeechRequest, SpeechSpec } from './tts-types.ts';
 export type { ReadAloudSourceContent, ReadAloudSourceResolver, SpeechAudioRequest, SpeechAudioResult, SpeechAudioValue, SpeechFileAudioRequest, SpeechFileAudioResult, SpeechFileAudioValue, SpeechSourceAudioFailure, SpeechSourceAudioFailureCode, SpeechSourceAudioRequest, SpeechSourceAudioResult, SpeechSourcePregenerateRequest, } from './cache-types.ts';
 export { speakableKind } from './speakable.ts';
 export type { SpeakableKind } from './speakable.ts';
@@ -57,6 +57,17 @@ export interface Config {
     maxChars: number;
     /** Explicit provider id. Omitted = auto-select when exactly one route is usable. */
     provider?: string;
+    /** Ordered fallback targets tried when the primary target fails with a retryable/quota error. */
+    fallbacks?: readonly {
+        model: string;
+        voice: string;
+        language?: string;
+        provider?: string;
+    }[];
+    /** Milliseconds to cool down a target after HTTP 402 billing/quota exhaustion. */
+    fallbackQuotaCooldownMs?: number;
+    /** Milliseconds to cool down a target after HTTP 429, 5xx, or transport failures. */
+    fallbackTransientCooldownMs?: number;
     /** Routes to register, keyed by the provider id the seam selects by. */
     providers: Record<string, SpeechRouteConfig>;
     /** Days a synthesized artifact is served before it is swept. */

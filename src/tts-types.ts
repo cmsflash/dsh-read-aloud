@@ -39,6 +39,18 @@ export interface SpeechSpec {
   readonly truncated: boolean
 }
 
+/** One ordered fallback synthesis target, pairing model with its vendor-specific voice and optional language/provider. */
+export interface SpeechFallbackTarget {
+  /** Provider-routed model identifier, for example `minimax/speech-2.6-hd`. */
+  readonly model: string
+  /** Voice passed to this target when the caller names none. */
+  readonly voice: string
+  /** Optional base language code forwarded when the caller names none. */
+  readonly language?: string
+  /** Explicit provider id for this target. Omitted inherits the runtime's configured provider. */
+  readonly provider?: string
+}
+
 /** Synthesized audio plus what the provider reported about it. */
 export interface SpeechAudio {
   /** Encoded audio bytes. */
@@ -85,8 +97,9 @@ export class SpeechError extends Error {
   /**
    * @param message - human-readable description.
    * @param code - the stable failure code.
+   * @param status - upstream HTTP status when the route returned a non-2xx reply.
    */
-  constructor(message: string, readonly code: SpeechErrorCode) {
+  constructor(message: string, readonly code: SpeechErrorCode, readonly status?: number) {
     super(message)
     this.name = 'SpeechError'
   }

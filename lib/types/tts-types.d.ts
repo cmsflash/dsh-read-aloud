@@ -35,6 +35,17 @@ export interface SpeechSpec {
     /** True when {@link SpeechRequest.text} exceeded the bound and was cut. */
     readonly truncated: boolean;
 }
+/** One ordered fallback synthesis target, pairing model with its vendor-specific voice and optional language/provider. */
+export interface SpeechFallbackTarget {
+    /** Provider-routed model identifier, for example `minimax/speech-2.6-hd`. */
+    readonly model: string;
+    /** Voice passed to this target when the caller names none. */
+    readonly voice: string;
+    /** Optional base language code forwarded when the caller names none. */
+    readonly language?: string;
+    /** Explicit provider id for this target. Omitted inherits the runtime's configured provider. */
+    readonly provider?: string;
+}
 /** Synthesized audio plus what the provider reported about it. */
 export interface SpeechAudio {
     /** Encoded audio bytes. */
@@ -69,9 +80,11 @@ export type SpeechErrorCode = 'SPEECH_DUPLICATE_PROVIDER' | 'SPEECH_PROVIDER_CON
 /** Error carrying a {@link SpeechErrorCode} for capability and provider failures. */
 export declare class SpeechError extends Error {
     readonly code: SpeechErrorCode;
+    readonly status?: number | undefined;
     /**
      * @param message - human-readable description.
      * @param code - the stable failure code.
+     * @param status - upstream HTTP status when the route returned a non-2xx reply.
      */
-    constructor(message: string, code: SpeechErrorCode);
+    constructor(message: string, code: SpeechErrorCode, status?: number | undefined);
 }

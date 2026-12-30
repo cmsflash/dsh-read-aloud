@@ -94,6 +94,7 @@ export class OpenAiTtsProvider implements SpeechProvider {
       throw new SpeechError(
         `speech route returned ${response.status}${detail.length > 0 ? `: ${detail}` : ''}`,
         'SPEECH_REQUEST_FAILED',
+        response.status,
       )
     }
     const data = new Uint8Array(await response.arrayBuffer())

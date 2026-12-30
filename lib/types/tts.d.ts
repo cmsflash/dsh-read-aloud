@@ -10,14 +10,18 @@
  */
 import { Service, type Context } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
-import type { SpeechAudio, SpeechProvider, SpeechRequest, SpeechSpec } from './tts-types.ts';
+import type { SpeechAudio, SpeechFallbackTarget, SpeechProvider, SpeechRequest, SpeechSpec } from './tts-types.ts';
 export { SpeechError } from './tts-types.ts';
-export type { SpeechAudio, SpeechErrorCode, SpeechMediaType, SpeechProvider, SpeechRequest, SpeechSpec, } from './tts-types.ts';
+export type { SpeechAudio, SpeechErrorCode, SpeechFallbackTarget, SpeechMediaType, SpeechProvider, SpeechRequest, SpeechSpec, } from './tts-types.ts';
 declare module '@deepseek-ai/cordis' {
     interface Context {
         tts: TtsRuntime;
     }
 }
+/** Default cooldown after HTTP 402 quota/billing exhaustion (15 minutes). */
+export declare const DEFAULT_FALLBACK_QUOTA_COOLDOWN_MS = 900000;
+/** Default cooldown after HTTP 429, 5xx, or transport failures (60 seconds). */
+export declare const DEFAULT_FALLBACK_TRANSIENT_COOLDOWN_MS = 60000;
 /**
  * Required deployment policy for the speech seam. Every field is required with
  * no library default: model choice, audio weight, and the input bound all vary
@@ -51,6 +55,12 @@ export interface TtsRuntimeConfig {
     readonly voice: string;
     /** Optional base language code (for example `en`) forwarded to routes that support language forcing. */
     readonly language?: string;
+    /** Ordered fallback targets tried when the primary target fails with a retryable/quota error. */
+    readonly fallbacks?: readonly SpeechFallbackTarget[];
+    /** Milliseconds to cool down a target after HTTP 402 billing/quota exhaustion. */
+    readonly fallbackQuotaCooldownMs?: number;
+    /** Milliseconds to cool down a target after HTTP 429, 5xx, or transport failures. */
+    readonly fallbackTransientCooldownMs?: number;
 }
 /**
  * The speech synthesis service, registered as `ctx.tts`.
@@ -68,6 +78,7 @@ export declare class TtsRuntime extends Service {
     static Config: z<TtsRuntimeConfig>;
     private readonly providers;
     private readonly config;
+    private readonly cooldowns;
     constructor(ctx: Context, config: TtsRuntimeConfig);
     /**
      * Register a synthesis provider.
@@ -84,6 +95,8 @@ export declare class TtsRuntime extends Service {
      * @throws {@link SpeechError} `SPEECH_EMPTY_TEXT` when the text is blank.
      */
     resolve(request: SpeechRequest): SpeechSpec;
+    private primaryTarget;
+    private resolveForTarget;
     /**
      * Resolve one request and synthesize it through the selected provider.
      *
@@ -96,6 +109,8 @@ export declare class TtsRuntime extends Service {
      * @throws {@link SpeechError} when no provider can run or the backend fails.
      */
     synthesize(request: SpeechRequest, signal?: AbortSignal): Promise<SpeechAudio>;
+    private targetKey;
+    private classifyFailure;
     /** Resolve the selected provider or throw the matching {@link SpeechError}. */
     private selectProvider;
 }

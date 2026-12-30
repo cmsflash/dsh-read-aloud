@@ -11,13 +11,14 @@
 
 import { Service, type Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import type { SpeechAudio, SpeechProvider, SpeechRequest, SpeechSpec } from './tts-types.ts'
+import type { SpeechAudio, SpeechFallbackTarget, SpeechProvider, SpeechRequest, SpeechSpec } from './tts-types.ts'
 import { SpeechError } from './tts-types.ts'
 
 export { SpeechError } from './tts-types.ts'
 export type {
   SpeechAudio,
   SpeechErrorCode,
+  SpeechFallbackTarget,
   SpeechMediaType,
   SpeechProvider,
   SpeechRequest,
@@ -29,6 +30,11 @@ declare module '@deepseek-ai/cordis' {
     tts: TtsRuntime
   }
 }
+
+/** Default cooldown after HTTP 402 quota/billing exhaustion (15 minutes). */
+export const DEFAULT_FALLBACK_QUOTA_COOLDOWN_MS = 900_000
+/** Default cooldown after HTTP 429, 5xx, or transport failures (60 seconds). */
+export const DEFAULT_FALLBACK_TRANSIENT_COOLDOWN_MS = 60_000
 
 /**
  * Required deployment policy for the speech seam. Every field is required with
@@ -63,6 +69,12 @@ export interface TtsRuntimeConfig {
   readonly voice: string
   /** Optional base language code (for example `en`) forwarded to routes that support language forcing. */
   readonly language?: string
+  /** Ordered fallback targets tried when the primary target fails with a retryable/quota error. */
+  readonly fallbacks?: readonly SpeechFallbackTarget[]
+  /** Milliseconds to cool down a target after HTTP 402 billing/quota exhaustion. */
+  readonly fallbackQuotaCooldownMs?: number
+  /** Milliseconds to cool down a target after HTTP 429, 5xx, or transport failures. */
+  readonly fallbackTransientCooldownMs?: number
 }
 
 /**
@@ -85,10 +97,19 @@ export class TtsRuntime extends Service {
     provider: z.string(),
     voice: z.string().required(),
     language: z.string(),
+    fallbacks: z.array(z.object({
+      model: z.string().required(),
+      voice: z.string().required(),
+      language: z.string(),
+      provider: z.string(),
+    })),
+    fallbackQuotaCooldownMs: z.number().step(1).min(0).default(DEFAULT_FALLBACK_QUOTA_COOLDOWN_MS),
+    fallbackTransientCooldownMs: z.number().step(1).min(0).default(DEFAULT_FALLBACK_TRANSIENT_COOLDOWN_MS),
   })
 
   private readonly providers = new Map<string, SpeechProvider>()
   private readonly config: TtsRuntimeConfig
+  private readonly cooldowns = new Map<string, number>()
 
   constructor(ctx: Context, config: TtsRuntimeConfig) {
     super(ctx, 'tts')
@@ -126,17 +147,30 @@ export class TtsRuntime extends Service {
    * @throws {@link SpeechError} `SPEECH_EMPTY_TEXT` when the text is blank.
    */
   resolve(request: SpeechRequest): SpeechSpec {
+    return this.resolveForTarget(request, this.primaryTarget())
+  }
+
+  private primaryTarget(): SpeechFallbackTarget {
+    return {
+      model: this.config.model,
+      voice: this.config.voice,
+      ...this.config.language === undefined ? {} : { language: this.config.language },
+      ...this.config.provider === undefined ? {} : { provider: this.config.provider },
+    }
+  }
+
+  private resolveForTarget(request: SpeechRequest, target: SpeechFallbackTarget): SpeechSpec {
     const text = request.text.trim()
     if (text.length === 0) {
       throw new SpeechError('speech synthesis requires non-blank text', 'SPEECH_EMPTY_TEXT')
     }
     const truncated = text.length > this.config.maxChars
-    const language = request.language ?? this.config.language
+    const language = request.language ?? target.language
     return {
       text: truncated ? text.slice(0, this.config.maxChars) : text,
-      model: this.config.model,
+      model: target.model,
       bitrate: this.config.bitrate,
-      voice: request.voice ?? this.config.voice,
+      voice: request.voice ?? target.voice,
       ...language === undefined ? {} : { language },
       truncated,
     }
@@ -154,13 +188,79 @@ export class TtsRuntime extends Service {
    * @throws {@link SpeechError} when no provider can run or the backend fails.
    */
   async synthesize(request: SpeechRequest, signal?: AbortSignal): Promise<SpeechAudio> {
-    const spec = this.resolve(request)
-    return this.selectProvider().synthesize(spec, signal)
+    const primary = this.primaryTarget()
+    const fallbacks = this.config.fallbacks ?? []
+    if (fallbacks.length === 0) {
+      const spec = this.resolveForTarget(request, primary)
+      return this.selectProvider(primary.provider).synthesize(spec, signal)
+    }
+
+    this.resolveForTarget(request, primary)
+
+    const candidates: SpeechFallbackTarget[] = [
+      primary,
+      ...fallbacks.map(target => ({
+        ...target,
+        ...target.provider === undefined && this.config.provider !== undefined
+          ? { provider: this.config.provider }
+          : {},
+      })),
+    ]
+    const now = Date.now()
+    const active: SpeechFallbackTarget[] = []
+    const cooled: SpeechFallbackTarget[] = []
+    for (const candidate of candidates) {
+      const until = this.cooldowns.get(this.targetKey(candidate)) ?? 0
+      if (until > now) cooled.push(candidate)
+      else active.push(candidate)
+    }
+    const ordered = [...active, ...cooled]
+
+    for (let i = 0; i < ordered.length; i++) {
+      const target = ordered[i]!
+      const key = this.targetKey(target)
+      try {
+        const provider = this.selectProvider(target.provider)
+        const audio = await provider.synthesize(this.resolveForTarget(request, target), signal)
+        this.cooldowns.delete(key)
+        return audio
+      } catch (error: unknown) {
+        if (signal?.aborted) throw error
+        const { fallback, cooldownMs } = this.classifyFailure(error)
+        if (cooldownMs > 0) this.cooldowns.set(key, Date.now() + cooldownMs)
+        const next = ordered[i + 1]
+        if (!fallback || next === undefined) throw error
+        const cooldownNote = cooldownMs > 0 ? ` (cooling down ${Math.round(cooldownMs / 1000)}s)` : ''
+        this.ctx.logger.warn(
+          `tts: ${target.model} failed${cooldownNote}, falling back to ${next.model}: ${String(error)}`,
+        )
+      }
+    }
+    throw new SpeechError('no speech synthesis target succeeded', 'SPEECH_REQUEST_FAILED')
+  }
+
+  private targetKey(target: SpeechFallbackTarget): string {
+    return `${target.provider ?? ''}:${target.model}`
+  }
+
+  private classifyFailure(error: unknown): { fallback: boolean; cooldownMs: number } {
+    if (!(error instanceof SpeechError)) return { fallback: false, cooldownMs: 0 }
+    if (error.code === 'SPEECH_PROVIDER_CONFIGURED_MISSING' || error.code === 'SPEECH_PROVIDER_CONFIGURED_UNAVAILABLE') {
+      return { fallback: true, cooldownMs: 0 }
+    }
+    if (error.code !== 'SPEECH_REQUEST_FAILED') return { fallback: false, cooldownMs: 0 }
+    const quotaMs = this.config.fallbackQuotaCooldownMs ?? DEFAULT_FALLBACK_QUOTA_COOLDOWN_MS
+    const transientMs = this.config.fallbackTransientCooldownMs ?? DEFAULT_FALLBACK_TRANSIENT_COOLDOWN_MS
+    if (error.status === 402) return { fallback: true, cooldownMs: quotaMs }
+    if (error.status === 429 || error.status === undefined || error.status >= 500) {
+      return { fallback: true, cooldownMs: transientMs }
+    }
+    if (error.status === 403) return { fallback: true, cooldownMs: 0 }
+    return { fallback: false, cooldownMs: 0 }
   }
 
   /** Resolve the selected provider or throw the matching {@link SpeechError}. */
-  private selectProvider(): SpeechProvider {
-    const configuredId = this.config.provider
+  private selectProvider(configuredId: string | undefined = this.config.provider): SpeechProvider {
     if (configuredId !== undefined) {
       const provider = this.providers.get(configuredId)
       if (provider === undefined) {
