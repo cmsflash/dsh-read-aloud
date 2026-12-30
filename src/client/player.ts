@@ -48,6 +48,14 @@ export type SpeechFailureStage = 'request' | 'decode' | 'play'
 /** Reports one playback failure for logging; never rejects. */
 export type SpeechFailureReporter = (key: string, stage: SpeechFailureStage, reason: string) => void
 
+/** Optional hooks configuring {@link SpeechPlayer}. */
+export interface SpeechPlayerOptions {
+  /** Provide the audio element for a reading; reusing one element preserves mobile autoplay unlock across readings. */
+  readonly acquireAudio?: () => HTMLAudioElement
+  /** Invoked only when a reading finishes its final part naturally (never on pause, stop, error, or superseding). */
+  readonly onEnded?: (key: string) => void
+}
+
 const IDLE: SpeechPlaybackView = Object.freeze({ activeMessageId: undefined, status: 'idle', truncated: false })
 
 /**
@@ -59,6 +67,8 @@ const IDLE: SpeechPlaybackView = Object.freeze({ activeMessageId: undefined, sta
 export class SpeechPlayer {
   private readonly load: SpeechAudioLoader
   private readonly report: SpeechFailureReporter
+  private readonly acquireAudio: () => HTMLAudioElement
+  private readonly onEnded: ((key: string) => void) | undefined
   private view: SpeechPlaybackView = IDLE
   private readonly listeners = new Set<() => void>()
   private audio: HTMLAudioElement | undefined
@@ -71,10 +81,13 @@ export class SpeechPlayer {
   /**
    * @param load - fetches one part of a reading.
    * @param report - records a failure for the Host log.
+   * @param options - optional audio element provider and natural-completion hook.
    */
-  constructor(load: SpeechAudioLoader, report: SpeechFailureReporter) {
+  constructor(load: SpeechAudioLoader, report: SpeechFailureReporter, options?: SpeechPlayerOptions) {
     this.load = load
     this.report = report
+    this.acquireAudio = options?.acquireAudio ?? (() => new Audio())
+    this.onEnded = options?.onEnded
   }
 
   /**
@@ -116,9 +129,12 @@ export class SpeechPlayer {
     }
     this.stop()
     const generation = ++this.generation
-    // One element plays every part: an element that has played once may play
-    // again without a new user gesture, which a fresh element per part may not.
-    const element = new Audio()
+    // One element plays every part (and may be reused across readings): an
+    // element that has played once inside a user gesture may play again later
+    // without a fresh gesture, which a brand-new element may not on mobile.
+    const element = this.acquireAudio()
+    element.onended = null
+    element.onerror = null
     this.audio = element
     this.publish({ activeMessageId: key, status: 'loading', truncated: false })
     let index = this.resumeAt.get(key) ?? 0
@@ -184,6 +200,7 @@ export class SpeechPlayer {
       if (index >= count) {
         this.resumeAt.delete(key)
         this.stop()
+        this.onEnded?.(key)
         return
       }
     }

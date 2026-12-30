@@ -13,6 +13,11 @@
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots';
 import type { SpeechPlaybackView } from './player.ts';
 export declare const SOURCE_KEY_PREFIX = "source:";
+/** Event emitted only when a reading finishes its final part naturally. */
+export interface SpeechPlaybackEndedEvent {
+    readonly sessionId: string;
+    readonly key: string;
+}
 /** Client playback service provided as `ctx.readAloudClient` for other plugins. */
 export interface ReadAloudClientService {
     state(sessionId: string): HostObservable<SpeechPlaybackView>;
@@ -21,6 +26,7 @@ export interface ReadAloudClientService {
     stopSource(sessionId: string, source: string, key: string): void;
     pauseAll(): void;
     stopAll(): void;
+    onEnded(listener: (event: SpeechPlaybackEndedEvent) => void): () => void;
 }
 export type { FileSpeechActionProps, FileSpeechInjected, MessageSpeechActionProps, MessageSpeechInjected, } from './slots.ts';
 export type { SpeechPlaybackStatus, SpeechPlaybackView } from './player.ts';

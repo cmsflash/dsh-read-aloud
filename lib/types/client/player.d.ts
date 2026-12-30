@@ -33,6 +33,13 @@ export type SpeechAudioLoader = (key: string, index: number) => Promise<SpeechAu
 export type SpeechFailureStage = 'request' | 'decode' | 'play';
 /** Reports one playback failure for logging; never rejects. */
 export type SpeechFailureReporter = (key: string, stage: SpeechFailureStage, reason: string) => void;
+/** Optional hooks configuring {@link SpeechPlayer}. */
+export interface SpeechPlayerOptions {
+    /** Provide the audio element for a reading; reusing one element preserves mobile autoplay unlock across readings. */
+    readonly acquireAudio?: () => HTMLAudioElement;
+    /** Invoked only when a reading finishes its final part naturally (never on pause, stop, error, or superseding). */
+    readonly onEnded?: (key: string) => void;
+}
 /**
  * Per-Session playback controller.
  *
@@ -42,6 +49,8 @@ export type SpeechFailureReporter = (key: string, stage: SpeechFailureStage, rea
 export declare class SpeechPlayer {
     private readonly load;
     private readonly report;
+    private readonly acquireAudio;
+    private readonly onEnded;
     private view;
     private readonly listeners;
     private audio;
@@ -53,8 +62,9 @@ export declare class SpeechPlayer {
     /**
      * @param load - fetches one part of a reading.
      * @param report - records a failure for the Host log.
+     * @param options - optional audio element provider and natural-completion hook.
      */
-    constructor(load: SpeechAudioLoader, report: SpeechFailureReporter);
+    constructor(load: SpeechAudioLoader, report: SpeechFailureReporter, options?: SpeechPlayerOptions);
     /**
      * Subscribe to playback changes.
      * @param listener - called after every state change.

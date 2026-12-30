@@ -286,3 +286,92 @@ test('pause() leaves already-paused or idle players untouched', async () => {
   player.stop()
   await done
 })
+
+test('onEnded fires only on natural completion (including after pause/resume) and never on stop, error, or superseding', async () => {
+  const ended = []
+  const calls = []
+  let mode = 'ok'
+  const player = new SpeechPlayer(
+    async (key, index) => {
+      calls.push(`${key}#${index}`)
+      if (mode === 'throw') throw new Error('boom')
+      if (mode === 'multi') return part(2)
+      return part(undefined)
+    },
+    () => {},
+    {
+      onEnded: (key) => {
+        ended.push({ key, statusAtEnd: player.getSnapshot().status })
+      },
+    },
+  )
+
+  // Single-part natural end fires onEnded after returning to idle.
+  const first = player.toggle('source:decisions:d1:core')
+  await setImmediate()
+  FakeAudio.instances.at(-1).onended()
+  await first
+  assert.deepEqual(ended, [{ key: 'source:decisions:d1:core', statusAtEnd: 'idle' }])
+
+  // Multi-part with pause/resume only fires onEnded after final part completes.
+  mode = 'multi'
+  const second = player.toggle('source:decisions:d2:core')
+  await setImmediate()
+  await player.toggle('source:decisions:d2:core')
+  assert.equal(ended.length, 1)
+  await player.toggle('source:decisions:d2:core')
+  FakeAudio.instances.at(-1).onended()
+  await setImmediate()
+  assert.equal(ended.length, 1)
+  FakeAudio.instances.at(-1).onended()
+  await second
+  assert.deepEqual(ended, [
+    { key: 'source:decisions:d1:core', statusAtEnd: 'idle' },
+    { key: 'source:decisions:d2:core', statusAtEnd: 'idle' },
+  ])
+
+  // Manual stop, stopIfActive, superseding, media error, and request error never fire onEnded.
+  mode = 'ok'
+  const third = player.toggle('m3')
+  await setImmediate()
+  player.stop()
+  await third
+
+  const fourth = player.toggle('m4')
+  await setImmediate()
+  player.stopIfActive('m4')
+  await fourth
+
+  const fifth = player.toggle('m5')
+  await setImmediate()
+  const sixth = player.toggle('m6')
+  await fifth
+  await setImmediate()
+  FakeAudio.instances.at(-1).onerror()
+  await sixth
+
+  mode = 'throw'
+  await player.toggle('m7')
+
+  assert.equal(ended.length, 2)
+})
+
+test('acquireAudio reuses one audio element across consecutive readings and players', async () => {
+  let shared
+  const acquireAudio = () => (shared ??= new FakeAudio())
+  const p1 = new SpeechPlayer(async () => part(undefined), () => {}, { acquireAudio })
+  const p2 = new SpeechPlayer(async () => part(undefined), () => {}, { acquireAudio })
+
+  const d1 = p1.toggle('source:decisions:d1:core')
+  await setImmediate()
+  shared.onended()
+  await d1
+
+  const d2 = p2.toggle('source:decisions:d2:core')
+  await setImmediate()
+  shared.onended()
+  await d2
+
+  assert.equal(FakeAudio.instances.length, 1)
+  assert.equal(shared.played.length, 2)
+})

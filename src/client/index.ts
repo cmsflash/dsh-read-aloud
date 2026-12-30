@@ -22,6 +22,12 @@ import { en, zh } from './locales.ts'
 
 export const SOURCE_KEY_PREFIX = 'source:'
 
+/** Event emitted only when a reading finishes its final part naturally. */
+export interface SpeechPlaybackEndedEvent {
+  readonly sessionId: string
+  readonly key: string
+}
+
 /** Client playback service provided as `ctx.readAloudClient` for other plugins. */
 export interface ReadAloudClientService {
   state(sessionId: string): HostObservable<SpeechPlaybackView>
@@ -30,6 +36,7 @@ export interface ReadAloudClientService {
   stopSource(sessionId: string, source: string, key: string): void
   pauseAll(): void
   stopAll(): void
+  onEnded(listener: (event: SpeechPlaybackEndedEvent) => void): () => void
 }
 
 export type {
@@ -90,6 +97,12 @@ export function apply(ctx: any): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'read-aloud: dictionaries')
 
   const players = new Map<string, SpeechPlayer>()
+  const endedListeners = new Set<(event: SpeechPlaybackEndedEvent) => void>()
+  let sharedAudio: HTMLAudioElement | undefined
+  const acquireAudio = (): HTMLAudioElement => (sharedAudio ??= new Audio())
+  const emitEnded = (sessionId: string, key: string): void => {
+    for (const listener of [...endedListeners]) listener({ sessionId, key })
+  }
   const playerFor = (sessionId: string): SpeechPlayer => {
     let player = players.get(sessionId)
     if (player === undefined) {
@@ -131,7 +144,10 @@ export function apply(ctx: any): void {
           ...truncated === undefined ? {} : { truncated },
           ...label === undefined ? {} : { label },
         }
-      }, report)
+      }, report, {
+        acquireAudio,
+        onEnded: (key) => { emitEnded(sessionId, key) },
+      })
       players.set(sessionId, player)
     }
     return player
@@ -155,6 +171,8 @@ export function apply(ctx: any): void {
   ctx.effect(() => () => {
     for (const player of players.values()) player.dispose()
     players.clear()
+    endedListeners.clear()
+    sharedAudio = undefined
   }, 'read-aloud: players')
 
   const sourceKey = (source: string, key: string): string => `${SOURCE_KEY_PREFIX}${source}:${key}`
@@ -165,6 +183,10 @@ export function apply(ctx: any): void {
     stopSource: (sessionId, source, key) => { players.get(sessionId)?.stopIfActive(sourceKey(source, key)) },
     pauseAll: () => { for (const player of players.values()) player.pause() },
     stopAll: () => { for (const player of players.values()) player.stop() },
+    onEnded: (listener) => {
+      endedListeners.add(listener)
+      return () => { endedListeners.delete(listener) }
+    },
   }
   ctx.provide('readAloudClient', clientService)
 
